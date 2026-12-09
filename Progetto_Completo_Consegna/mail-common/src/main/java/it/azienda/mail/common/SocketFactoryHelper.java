@@ -14,12 +14,15 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.security.KeyStore;
 
+// Classe di utilità per creare socket normali o cifrati (SSL/TLS) in base al file config.properties
 public final class SocketFactoryHelper {
 
     private static final String TLS_PROTOCOL = "TLSv1.3";
 
+    // Costruttore privato: la classe ha solo metodi statici quindi non va istanziata
     private SocketFactoryHelper() {}
 
+    // Crea il socket lato server: se SSL è disattivato ne apre uno normale, altrimenti uno cifrato con TLS 1.3
     public static ServerSocket createServerSocket(int port) throws IOException {
         boolean sslEnabled = ConfigLoader.getBoolean("ssl.enabled", false);
         if (!sslEnabled) {
@@ -36,6 +39,7 @@ public final class SocketFactoryHelper {
         }
     }
 
+    // Crea e connette il socket lato client (in chiaro o TLS) impostando il timeout di connessione e lettura
     public static Socket connectSocket(String host, int port, int timeoutMs) throws IOException {
         boolean sslEnabled = ConfigLoader.getBoolean("ssl.enabled", false);
         if (!sslEnabled) {
@@ -51,6 +55,7 @@ public final class SocketFactoryHelper {
             socket.setEnabledProtocols(new String[]{TLS_PROTOCOL});
             socket.connect(new InetSocketAddress(host, port), timeoutMs);
             socket.setSoTimeout(timeoutMs);
+            // Avvia subito l'handshake TLS per negoziare la connessione sicura prima di inviare dati
             socket.startHandshake();
             return socket;
         } catch (Exception e) {
@@ -58,12 +63,14 @@ public final class SocketFactoryHelper {
         }
     }
 
+    // Prepara il contesto SSL caricando i file JKS (keystore e truststore) configurati
     private static SSLContext buildSslContext() throws Exception {
         String ksPath = ConfigLoader.get("ssl.keystore.path", "server-keystore.jks");
         char[] ksPass = ConfigLoader.get("ssl.keystore.password", "ChangeIt2026!").toCharArray();
         String tsPath = ConfigLoader.get("ssl.truststore.path", "client-truststore.jks");
         char[] tsPass = ConfigLoader.get("ssl.truststore.password", "ChangeIt2026!").toCharArray();
 
+        // Carica il keystore se esiste (serve al server per presentare il proprio certificato e chiave privata)
         KeyManagerFactory kmf = null;
         java.io.File ksFile = new java.io.File(ksPath);
         if (ksFile.exists()) {
@@ -75,6 +82,7 @@ public final class SocketFactoryHelper {
             kmf.init(ks, ksPass);
         }
 
+        // Carica il truststore se esiste (serve al client per verificare che il certificato del server sia fidato)
         TrustManagerFactory tmf = null;
         java.io.File tsFile = new java.io.File(tsPath); java.io.InputStream tsStream = tsFile.exists() ? new FileInputStream(tsFile) : SocketFactoryHelper.class.getResourceAsStream("/" + tsPath); if (tsStream != null) { KeyStore ts = KeyStore.getInstance("JKS"); try (tsStream) { ts.load(tsStream, tsPass); }
             tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());

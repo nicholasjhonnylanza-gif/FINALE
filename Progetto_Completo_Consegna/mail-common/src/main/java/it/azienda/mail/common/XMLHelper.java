@@ -17,10 +17,13 @@ import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 
+// Classe di utilità per creare e leggere i messaggi XML scambiati tra client e server
 public final class XMLHelper {
 
+    // Costruttore privato: la classe ha solo metodi statici quindi non va istanziata
     private XMLHelper() {}
 
+    // Crea un nuovo documento XML vuoto abilitando i controlli di sicurezza base
     public static Document newDocument() throws Exception {
         DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
         dbf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
@@ -28,6 +31,7 @@ public final class XMLHelper {
         return builder.newDocument();
     }
 
+    // Fa il parsing di una stringa XML disabilitando DOCTYPE ed entità esterne (previene attacchi XXE)
     public static Document parseSecure(String xml) throws Exception {
         DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
         dbf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
@@ -40,6 +44,7 @@ public final class XMLHelper {
         return builder.parse(new InputSource(new StringReader(xml)));
     }
 
+    // Converte il documento XML su una sola riga (comodo per inviarlo sui socket tramite println/readLine)
     public static String documentToSingleLineString(Document doc) throws Exception {
         TransformerFactory tf = TransformerFactory.newInstance();
         Transformer transformer = tf.newTransformer();
@@ -51,12 +56,14 @@ public final class XMLHelper {
         return writer.toString().replace("\r", "").replace("\n", "&#10;");
     }
 
+    // Crea un nuovo tag con un valore testuale e lo appende all'elemento padre
     public static void appendTextElement(Document doc, Element parent, String tagName, String value) {
         Element el = doc.createElement(tagName);
         el.setTextContent(value != null ? value : "");
         parent.appendChild(el);
     }
 
+    // Estrae il testo dal primo tag trovato con il nome indicato (stringa vuota se manca)
     public static String getTagText(Element parent, String tagName) {
         NodeList nodes = parent.getElementsByTagName(tagName);
         if (nodes.getLength() == 0 || nodes.item(0) == null) {
@@ -65,6 +72,7 @@ public final class XMLHelper {
         return nodes.item(0).getTextContent().trim();
     }
 
+    // Genera un XML standard di risposta (<risposta stato="OK|ERR">) con dentro il messaggio
     public static String buildResponseXml(boolean success, String message) {
         try {
             Document doc = newDocument();
@@ -74,6 +82,7 @@ public final class XMLHelper {
             appendTextElement(doc, root, "messaggio", message);
             return documentToSingleLineString(doc);
         } catch (Exception e) {
+            // Fallback in formato testo semplice se la creazione dell'XML fallisce
             return (success ? "OK|" : "ERR|") + message;
         }
     }
