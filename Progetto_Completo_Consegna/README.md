@@ -22,11 +22,25 @@ Infrastruttura 3-Tier Client-Server Multithread distribuita su nodi Proxmox VE i
 - Credenziali e Sessioni: Hashing PBKDF2WithHmacSHA256 con salt casuale, token UUID con scadenza 8 ore e revoca al logout.
 - Protezione Applicativa e DB: Parser XML DOM anti-XXE (XMLHelper), query PreparedStatement, controllo anti-spoofing sul mittente e utenti MySQL separati (auth_service, outbox_service, inbox_service).
 
+## Credenziali di Test e Modalità di Accesso
+
+- **Utente di test precaricato:** `nicholas.lanza` (oppure `nicholas.lanza@azienda.local`)
+- **Password:** `<INSERISCI_PASSWORD_TEST>` *(in alternativa è possibile registrare un nuovo account direttamente dalla schermata di login tramite il pulsante **Registrati**)*.
+
+### Modalità A — Infrastruttura Remota (Preconfigurata)
+L'eseguibile standalone `dist/FeiXin/FeiXin.exe` e il file `config.properties` sono già configurati per connettersi via **TLSv1.3** ai nodi Proxmox (`100.64.0.11`–`100.64.0.14`) tramite rete Tailscale condivisa. È sufficiente avviare `FeiXin.exe` ed effettuare il login.
+
+### Modalità B — Esecuzione in Locale (`127.0.0.1`)
+Per eseguire i server e il client sulla stessa macchina senza VPN:
+1. Importare il database `posta_aziendale.sql` su MySQL Server locale (`127.0.0.1:3306`).
+2. Utilizzare il file `config_locale.properties` (che imposta gli host su `127.0.0.1` e `ssl.enabled=false`), rinominandolo in `config.properties` nella root del progetto (e dentro `dist/FeiXin/` e `dist/FeiXin/app/` se si usa l'eseguibile).
+3. Avviare i server e il client tramite `avvia.bat` oppure Maven (`mvn -pl mail-client javafx:run`).
+
 ## Compilazione ed Esecuzione
 
-1. Compilazione: eseguire compila.bat nella cartella principale (mvn clean package).
-2. Configurazione: usare config.properties con ssl.enabled=true e i rispettivi file JKS (client-truststore.jks sul client, server-keystore.jks sui server).
-3. Avvio locale: eseguire avvia.bat per avviare i server in locale e aprire il client JavaFX.
+1. Compilazione: eseguire `compila.bat` nella cartella principale (`mvn clean package`).
+2. Configurazione: usare `config.properties` con `ssl.enabled=true` e i rispettivi file JKS (`client-truststore.jks` sul client, `server-keystore.jks` sui server).
+3. Avvio locale: eseguire `avvia.bat` per avviare i server in locale e aprire il client JavaFX.
 
 ## Suddivisione del Team
 
