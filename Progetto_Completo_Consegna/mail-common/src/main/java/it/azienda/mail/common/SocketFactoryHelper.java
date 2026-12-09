@@ -76,12 +76,7 @@ public final class SocketFactoryHelper {
         }
 
         TrustManagerFactory tmf = null;
-        java.io.File tsFile = new java.io.File(tsPath);
-        if (tsFile.exists()) {
-            KeyStore ts = KeyStore.getInstance("JKS");
-            try (FileInputStream fis = new FileInputStream(tsFile)) {
-                ts.load(fis, tsPass);
-            }
+        java.io.File tsFile = new java.io.File(tsPath); java.io.InputStream tsStream = tsFile.exists() ? new FileInputStream(tsFile) : SocketFactoryHelper.class.getResourceAsStream("/" + tsPath); if (tsStream != null) { KeyStore ts = KeyStore.getInstance("JKS"); try (tsStream) { ts.load(tsStream, tsPass); }
             tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
             tmf.init(ts);
         }
