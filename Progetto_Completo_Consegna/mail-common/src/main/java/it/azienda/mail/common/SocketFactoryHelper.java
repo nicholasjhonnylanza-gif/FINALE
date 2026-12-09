@@ -66,9 +66,9 @@ public final class SocketFactoryHelper {
     // Prepara il contesto SSL caricando i file JKS (keystore e truststore) configurati
     private static SSLContext buildSslContext() throws Exception {
         String ksPath = ConfigLoader.get("ssl.keystore.path", "server-keystore.jks");
-        char[] ksPass = ConfigLoader.get("ssl.keystore.password", "ChangeIt2026!").toCharArray();
+        char[] ksPass = ConfigLoader.get("ssl.keystore.password", "pass1.Temp").toCharArray();
         String tsPath = ConfigLoader.get("ssl.truststore.path", "client-truststore.jks");
-        char[] tsPass = ConfigLoader.get("ssl.truststore.password", "ChangeIt2026!").toCharArray();
+        char[] tsPass = ConfigLoader.get("ssl.truststore.password", "pass1.Temp").toCharArray();
 
         // Carica il keystore se esiste (serve al server per presentare il proprio certificato e chiave privata)
         KeyManagerFactory kmf = null;
