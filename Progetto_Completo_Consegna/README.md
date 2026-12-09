@@ -1,46 +1,35 @@
-# Sistema di Posta Elettronica Aziendale
+# FeiXin - Sistema di Posta Elettronica Aziendale
 
-Applicazione client-server sviluppata in Java per la gestione della posta elettronica interna aziendale. Il sistema è progettato da zero per garantire riservatezza e controllo totale sui dati senza dipendere da provider o server di terze parti.
+Applicazione distribuita client-server sviluppata in Java 17 e JavaFX per la gestione della posta elettronica interna aziendale (@azienda.local).
 
-## Architettura del Sistema
+## Architettura Distribuita e Rete
 
-L'infrastruttura segue un'architettura distribuita **Client-Server Multithread** ospitata su **due nodi fisici Proxmox VE** (2 macchine virtuali per ciascun host) e interconnessa tramite rete privata virtuale mesh **Tailscale (WireGuard)**:
+Infrastruttura 3-Tier Client-Server Multithread distribuita su nodi Proxmox VE interconnessi tramite VPN mesh Tailscale (WireGuard) e firewall ufw:
 
-| Nodo / Macchina | Host Fisico | IP Tailscale / Hostname | Componente | Porta | Protocollo / Formato | Ruolo |
-| :--- | :--- | :--- | :--- | :---: | :--- | :--- |
-| **Client Desktop** | PC Utente | `100.101.10.50` (`pc-dipendente.azienda.local`) | `mail-client` (JavaFX) | — | TCP/TLS + XML | Interfaccia grafica per login, invio e lettura email. |
-| **VM 1 (Auth)** | Proxmox Host 1 | `100.101.10.11` (`auth.azienda.local`) | `server-auth` (Java) | `5001` | TCP/TLS + Credenziali | Autenticazione utenti e rilascio token di sessione. |
-| **VM 4 (Database)** | Proxmox Host 1 | `100.101.10.14` (`db.azienda.local`) | `MySQL` | `3306` | SQL (JDBC) | Persistenza di utenti, sessioni, messaggi e allegati. |
-| **VM 2 (Outbox)** | Proxmox Host 2 | `100.101.10.12` (`outbox.azienda.local`) | `server-outbox` (Java) | `5002` | TCP/TLS + XML | Ricezione messaggi in uscita e salvataggio su DB. |
-| **VM 3 (Inbox)** | Proxmox Host 2 | `100.101.10.13` (`inbox.azienda.local`) | `server-inbox` (Java) | `5003` | TCP/TLS + XML | Recupero e invio della posta in arrivo al client. |
+| Nodo / Macchina | IP Tailscale / Hostname | Componente | Porta TCP | Protocollo | Ruolo |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| Client Desktop | PC Utente (pc-dipendente.azienda.local) | mail-client (JavaFX) | - | TLSv1.3 + XML | Interfaccia grafica desktop per login, invio, lettura e allegati |
+| VM 1 (Auth) | 100.64.0.11 (auth.azienda.local) | server-auth (Java) | 5001 | TLSv1.3 + XML | Registrazione, autenticazione PBKDF2 e gestione sessioni UUID |
+| VM 2 (Outbox) | 100.64.0.12 (outbox.azienda.local) | server-outbox (Java) | 5002 | TLSv1.3 + XML | Validazione token, controllo anti-spoofing e salvataggio email inviate |
+| VM 3 (Inbox) | 100.64.0.13 (inbox.azienda.local) | server-inbox (Java) | 5003 | TLSv1.3 + XML | Sincronizzazione posta ricevuta/inviata, stato lettura, eliminazione e rubrica |
+| VM 4 (Database) | 100.64.0.14 (db.azienda.local) | MySQL Server | 3306 | JDBC / SQL | Persistenza di utenti, sessioni, messaggi e allegati Base64 |
 
-> **Risoluzione nomi e rete:** Tutti i nodi comunicano attraverso gli IP assegnati dalla rete VPN Tailscale (`100.x.y.z`), associati agli hostname interni `*.azienda.local` tramite file `/etc/hosts` sulle VM Linux e `C:\Windows\System32\drivers\etc\hosts` sul Client.
+## Tecnologie e Sicurezza
 
-## Tecnologie Impiegate e Sicurezza
+- Linguaggio e Build: Java (JDK 17+), Apache Maven (progetto multi-modulo).
+- Interfaccia Grafica: JavaFX 21 (LoginController, RegisterController, MainController, ComposeController).
+- Cifratura Canale: SSLSocket e SSLServerSocket su protocollo TLSv1.3 (server-keystore.jks e client-truststore.jks).
+- Credenziali e Sessioni: Hashing PBKDF2WithHmacSHA256 con salt casuale, token UUID con scadenza 8 ore e revoca al logout.
+- Protezione Applicativa e DB: Parser XML DOM anti-XXE (XMLHelper), query PreparedStatement, controllo anti-spoofing sul mittente e utenti MySQL separati (auth_service, outbox_service, inbox_service).
 
-- **Infrastruttura & Rete:** Proxmox VE (architettura multi-host 2+2 VM), rete mesh VPN Tailscale (WireGuard), firewall `ufw` sull'interfaccia `tailscale0`.
-- **Linguaggio & Build:** Java (JDK 17+), Apache Maven.
-- **Interfaccia Grafica (GUI):** JavaFX (`TreeView`, `TableView`, `WebView`).
-- **Rete & Concorrenza:** Java Sockets (`SSLSocket` / `SSLServerSocket`), Multithreading (`Thread` / `Runnable`).
-- **Scambio Dati:** XML per il trasporto dei messaggi.
-- **Database:** MySQL con driver JDBC (`mysql-connector-j`) e `PreparedStatement`.
-- **Misure di Sicurezza Implementate:**
-  - Password salvate tramite hashing con salt (`PBKDF2WithHmacSHA256`).
-  - Autenticazione tra servizi tramite Token di Sessione temporanei (UUID).
-  - Doppio livello di cifratura: tunnel VPN WireGuard (Tailscale) e connessioni applicative cifrate tramite TLS/SSL (`keystore.jks` e `truststore.jks`).
-  - Accesso al Database MySQL isolato (porta `3306` aperta esclusivamente sull'interfaccia `tailscale0` verso VM 1, VM 2 e VM 3) e regolato dal principio del minimo privilegio tramite utenti SQL separati (`auth_service`, `outbox_service`, `inbox_service`).
+## Compilazione ed Esecuzione
 
-## Struttura della Repository
+1. Compilazione: eseguire compila.bat nella cartella principale (mvn clean package).
+2. Configurazione: usare config.properties con ssl.enabled=true e i rispettivi file JKS (client-truststore.jks sul client, server-keystore.jks sui server).
+3. Avvio locale: eseguire avvia.bat per avviare i server in locale e aprire il client JavaFX.
 
-Il progetto è organizzato nel seguente modo:
+## Suddivisione del Team
 
-```text
-ProgettoPostaAziendale/
-├── mail-common/          # Entità condivise (Utente, Messaggio, Allegato) e parser XML
-├── mail-client/          # Applicazione desktop JavaFX (PC Client)
-├── server-auth/          # Server multithread di autenticazione (Proxmox Host 1 - VM 1)
-├── server-outbox/        # Server multithread per l'invio messaggi (Proxmox Host 2 - VM 2)
-├── server-inbox/         # Server multithread per la ricezione messaggi (Proxmox Host 2 - VM 3)
-├── database/             # Script SQL MySQL per creazione tabelle, utenti e dati di test (Proxmox Host 1 - VM 4)
-└── docs/                 # Documentazione di progetto (SRS, Diagrammi UML, SAL, Manuali)
-```
+- Lanza Nicholas Jhonny: Modulo mail-client, modulo server-auth, sicurezza applicativa e integrazione.
+- Contalbrigo Roberto: Infrastruttura Proxmox VE / VPN Tailscale e microservizi server-outbox e server-inbox.
+- Zuffo Francesco: Database MySQL (posta_aziendale.sql), supporto UI/UX e testing.
