@@ -31,10 +31,18 @@ Infrastruttura 3-Tier Client-Server Multithread distribuita su nodi Proxmox VE i
 L'eseguibile standalone `dist/FeiXin/FeiXin.exe` e il file `config.properties` sono già configurati per connettersi via **TLSv1.3** ai nodi Proxmox (`100.64.0.11`–`100.64.0.14`) tramite rete Tailscale condivisa. È sufficiente avviare `FeiXin.exe` ed effettuare il login.
 
 ### Modalità B — Esecuzione in Locale (`127.0.0.1`)
-Per eseguire i server e il client sulla stessa macchina senza VPN:
-1. Importare il database `posta_aziendale.sql` su MySQL Server locale (`127.0.0.1:3306`).
-2. Utilizzare il file `config_locale.properties` (che imposta gli host su `127.0.0.1` e `ssl.enabled=false`), rinominandolo in `config.properties` nella root del progetto (e dentro `dist/FeiXin/` e `dist/FeiXin/app/` se si usa l'eseguibile).
-3. Avviare i server e il client tramite `avvia.bat` oppure Maven (`mvn -pl mail-client javafx:run`).
+Per eseguire i server e il client in locale sulla stessa macchina senza VPN:
+1. **Database:** importare lo script `posta_aziendale.sql` su MySQL Server locale (`127.0.0.1:3306`) e verificare le credenziali DB (`db.user`, `db.password`) in `config_locale.properties`.
+2. **Attivazione configurazione locale (due opzioni):**
+   - **Senza ricompilare:** sostituire `config.properties` con il contenuto di `config_locale.properties` nella root del progetto (e nelle cartelle `dist/FeiXin/` e `dist/FeiXin/app/` se si avvia `FeiXin.exe`).
+   - **Puntando direttamente a `config_locale.properties` nel codice:** aprire **`mail-common/src/main/java/it/azienda/mail/common/ConfigLoader.java`** (unico file eseguibile del progetto che carica la configurazione) e sostituire `"config.properties"` con `"config_locale.properties"` alle **righe 30 e 34**:
+     ```java
+     File externalFile = new File("config_locale.properties"); // riga 30
+     ...
+     return ConfigLoader.class.getResourceAsStream("/config_locale.properties"); // riga 34
+     ```
+     Successivamente ricompilare l'intero progetto con `mvn clean install -DskipTests`.
+3. **Avvio:** avviare i 3 microservizi (`server-auth`, `server-outbox`, `server-inbox`) e aprire il client (`mvn -pl mail-client javafx:run` oppure `FeiXin.exe`).
 
 ## Compilazione ed Esecuzione
 
