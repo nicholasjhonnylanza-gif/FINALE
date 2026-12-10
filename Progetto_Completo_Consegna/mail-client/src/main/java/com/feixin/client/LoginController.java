@@ -9,74 +9,88 @@ import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
 import javafx.scene.paint.Color;
 
-public class LoginController {
+/**
+ * Controller della schermata di login.
+ * Valida i dati inseriti, esegue l'accesso e apre la casella email.
+ */
+public class LoginController{
 
     @FXML private TextField usernameField;
     @FXML private PasswordField passwordField;
     @FXML private Label feedbackLabel;
 
     private final AuthClientService authService = new AuthClientService();
-    private boolean busy = false;
+    private boolean inCorso = false;
 
+    /** Gestisce il clic sul pulsante Accedi. */
     @FXML
-    private void handleLogin() {
-        if (busy) return;
+    private void handleLogin(){
+        if(inCorso)return;
 
-        String user = usernameField.getText().trim().toLowerCase();
-        String pass = passwordField.getText();
+        String utente = usernameField.getText().trim().toLowerCase();
+        String password = passwordField.getText();
 
-        if (user.isEmpty() || pass.isEmpty()) {
-            feedbackLabel.setTextFill(Color.web("#DC2626"));
-            feedbackLabel.setText("Inserisci username e password.");
+        if(utente.isEmpty()|| password.isEmpty()){
+            mostraMessaggio("#DC2626", "Inserisci username e password.");
             return;
         }
 
-        String defaultDomain = ClientConfig.get("mail.domain", "azienda.local");
-        String email = user.contains("@") ? user : user + "@" + defaultDomain;
+        String email = completaEmail(utente);
+        inCorso = true;
+        mostraMessaggio("#0056D2", "Verifica credenziali...");
 
-        busy = true;
-        feedbackLabel.setTextFill(Color.web("#0056D2"));
-        feedbackLabel.setText("Verifica credenziali...");
-
-        new Thread(() -> {
-            AuthResponse res = authService.login(email, pass);
-            Platform.runLater(() -> {
-                busy = false;
-                if (res.success()) {
-                    SessionContext.clear();
-                    SessionContext.setCurrentUserEmail(res.email());
-                    SessionContext.setCurrentUserFullName(res.fullName());
-                    SessionContext.setAuthToken(res.token());
-                    try {
-                        App.setRoot("main");
-                    } catch (Exception ex) {
-                        feedbackLabel.setTextFill(Color.web("#DC2626"));
-                        feedbackLabel.setText("Errore apertura casella: " + ex.getMessage());
-                    }
-                } else {
-                    feedbackLabel.setTextFill(Color.web("#DC2626"));
-                    feedbackLabel.setText(res.message());
+        new Thread(()->{
+            AuthResponse risposta = authService.login(email, password);
+            Platform.runLater(()->{
+                inCorso = false;
+                if(risposta.success()){
+                    avviaSessione(risposta);
+                }else{
+                    mostraMessaggio("#DC2626", risposta.message());
                 }
             });
         }).start();
     }
 
-    @FXML
-    private void handlePasswordDimenticata() {
-        String user = usernameField.getText().trim().toLowerCase();
-        if (user.isEmpty()) {
-            feedbackLabel.setTextFill(Color.web("#DC2626"));
-            feedbackLabel.setText("Scrivi prima il tuo username per recuperare la password.");
-        } else {
-            String defaultDomain = ClientConfig.get("mail.domain", "azienda.local");
-            String email = user.contains("@") ? user : user + "@" + defaultDomain;
-            feedbackLabel.setTextFill(Color.web("#0056D2"));
-            feedbackLabel.setText("Contatta l'amministratore di sistema per il reset di " + email + ".");
+    /** Salva i dati utente nella sessione e apre la schermata principale. */
+    private void avviaSessione(AuthResponse risposta){
+        SessionContext.clear();
+        SessionContext.setCurrentUserEmail(risposta.email());
+        SessionContext.setCurrentUserFullName(risposta.fullName());
+        SessionContext.setAuthToken(risposta.token());
+        try{
+            App.setRoot("main");
+        }catch(Exception errore){
+            mostraMessaggio("#DC2626", "Errore apertura casella: " + errore.getMessage());
         }
     }
 
+    /** Mostra l'avviso per il recupero della password. */
     @FXML
-    private void goToRegister() throws Exception {
+    private void handlePasswordDimenticata(){
+        String utente = usernameField.getText().trim().toLowerCase();
+        if(utente.isEmpty()){
+            mostraMessaggio("#DC2626", "Scrivi prima il tuo username per recuperare la password.");
+        }else{
+            mostraMessaggio("#0056D2", "Contatta l'amministratore di sistema per il reset di " + completaEmail(utente)+ ".");
+        }
+    }
+
+    /** Passa alla schermata di registrazione. */
+    @FXML
+    private void goToRegister()throws Exception{
         App.setRoot("register");
+    }
+
+    /** Aggiunge il dominio aziendale se lo username non contiene gia' @. */
+    private String completaEmail(String utente){
+        String dominio = ClientConfig.get("mail.domain", "azienda.local");
+        return utente.contains("@")? utente : utente + "@" + dominio;
+    }
+
+    /** Aggiorna testo e colore dell'etichetta di stato. */
+    private void mostraMessaggio(String coloreHex, String testo){
+        feedbackLabel.setTextFill(Color.web(coloreHex));
+        feedbackLabel.setText(testo);
     }
 }

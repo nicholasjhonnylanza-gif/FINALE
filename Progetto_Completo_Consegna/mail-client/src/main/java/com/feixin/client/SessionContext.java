@@ -1,33 +1,21 @@
 package com.feixin.client;
 
+import java.util.List;
+
 import it.azienda.mail.common.Allegato;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 
-import java.util.List;
-
 /**
- * Contenitore centrale dello stato della sessione utente attiva sul client.
- * Conserva in memoria email, nome completo, token di sicurezza UUID rilasciato dal server
- * e le liste reattive dei messaggi ricevuti e inviati mostrati nell'interfaccia grafica.
+ * Contenitore dello stato della sessione attiva sul client.
+ * Salva email, nome, codice di sessione e liste dei messaggi in memoria.
  *
  * @author Nicholas Jhonny Lanza
  * @version 2.0
  */
 public final class SessionContext{
 
-    /**
-     * Struttura dati immutabile che rappresenta una singola email nella lista dell'interfaccia.
-     *
-     * @param id identificativo univoco del messaggio sul database
-     * @param sender indirizzo email del mittente
-     * @param recipient indirizzo email del destinatario
-     * @param subject oggetto dell'email
-     * @param body testo del messaggio
-     * @param date data e ora di invio formattate
-     * @param read true se il messaggio e' gia' stato letto, false altrimenti
-     * @param attachments lista dei file allegati al messaggio
-     */
+    /** Rappresenta una singola email mostrata nell'interfaccia. */
     public record EmailItem(
             int id,
             String sender,
@@ -37,124 +25,85 @@ public final class SessionContext{
             String date,
             boolean read,
             List<Allegato> attachments
-){
-        /**
-         * Costruttore rapido per creare un messaggio privo di allegati.
-         */
+    ){
+        /** Costruttore rapido per email senza allegati. */
         public EmailItem(int id, String sender, String recipient, String subject, String body, String date, boolean read){
             this(id, sender, recipient, subject, body, date, read, List.of());
-}
+        }
 
-        /**
-         * Restituisce una rappresentazione testuale sintetica del messaggio (stato, oggetto, mittente e data).
-         */
+        /** Restituisce una descrizione sintetica dell'email. */
         @Override
         public String toString(){
-            String badge = read ? "" : "[NUOVO] ";
-            String attIcon =(attachments != null && !attachments.isEmpty()) ? " [Allegato]" : "";
-            return badge + subject + attIcon + "\n" + sender + "  •  " + date;
-}
-}
+            String stato = read ? "" : "[NUOVO] ";
+            String allegato =(attachments != null && !attachments.isEmpty())? " [Allegato]" : "";
+            return stato + subject + allegato + "\n" + sender + "  •  " + date;
+        }
+    }
 
-    //Dati dell'utente attualmente autenticato nella sessione
-    private static String currentUserEmail = "";
-    private static String currentUserFullName = "";
-    private static String authToken = "";
+    private static String emailUtente = "";
+    private static String nomeCompleto = "";
+    private static String codiceSessione = "";
 
-    //Campi temporanei usati per precompilare destinatario e oggetto quando si clicca su "Rispondi"
-    private static String replyToRecipient = "";
-    private static String replyToSubject = "";
+    private static String destinatarioRisposta = "";
+    private static String oggettoRisposta = "";
 
-    //Liste osservabili: ogni modifica aggiorna in automatico la ListView di JavaFX
-    private static final ObservableList<EmailItem> inbox = FXCollections.observableArrayList();
-    private static final ObservableList<EmailItem> sent = FXCollections.observableArrayList();
+    private static final ObservableList<EmailItem> postaArrivo = FXCollections.observableArrayList();
+    private static final ObservableList<EmailItem> postaInviata = FXCollections.observableArrayList();
 
-    //Costruttore privato per impedire l'istanziazione della classe
     private SessionContext(){}
 
-    /**
-     * Restituisce l'indirizzo email aziendale dell'utente loggato.
-     */
-    public static String getCurrentUserEmail(){return currentUserEmail;}
+    /** Restituisce l'email dell'utente loggato. */
+    public static String getCurrentUserEmail(){return emailUtente;}
 
-    /**
-     * Memorizza l'indirizzo email aziendale dell'utente loggato.
-     */
-    public static void setCurrentUserEmail(String email){currentUserEmail = email;}
+    /** Salva l'email dell'utente loggato. */
+    public static void setCurrentUserEmail(String email){emailUtente = email;}
 
-    /**
-     * Restituisce il nome e cognome dell'utente loggato.
-     */
-    public static String getCurrentUserFullName(){return currentUserFullName;}
+    /** Restituisce il nome completo dell'utente loggato. */
+    public static String getCurrentUserFullName(){return nomeCompleto;}
 
-    /**
-     * Memorizza il nome e cognome dell'utente loggato.
-     */
-    public static void setCurrentUserFullName(String fullName){currentUserFullName = fullName;}
+    /** Salva il nome completo dell'utente loggato. */
+    public static void setCurrentUserFullName(String nome){nomeCompleto = nome;}
 
-    /**
-     * Restituisce il codice di sessione (token UUID) usato per autorizzare le richieste ai server.
-     */
-    public static String getAuthToken(){return authToken;}
+    /** Restituisce il codice di sessione rilasciato dal server. */
+    public static String getAuthToken(){return codiceSessione;}
 
-    /**
-     * Memorizza il token di sessione ricevuto da AuthServer dopo il login.
-     */
-    public static void setAuthToken(String token){authToken = token;}
+    /** Salva il codice di sessione ricevuto al login. */
+    public static void setAuthToken(String codice){codiceSessione = codice;}
 
-    /**
-     * Restituisce la lista osservabile dei messaggi nella cartella Posta in arrivo.
-     */
-    public static ObservableList<EmailItem> getInbox(){return inbox;}
+    /** Restituisce la lista dei messaggi ricevuti. */
+    public static ObservableList<EmailItem> getInbox(){return postaArrivo;}
 
-    /**
-     * Restituisce la lista osservabile dei messaggi nella cartella Posta inviata.
-     */
-    public static ObservableList<EmailItem> getSent(){return sent;}
+    /** Restituisce la lista dei messaggi inviati. */
+    public static ObservableList<EmailItem> getSent(){return postaInviata;}
 
-    /**
-     * Azzera tutti i dati della sessione e svuota le cartelle in memoria al momento del logout.
-     */
+    /** Azzera tutti i dati salvati in sessione al logout. */
     public static void clear(){
-        currentUserEmail = "";
-        currentUserFullName = "";
-        authToken = "";
-        replyToRecipient = "";
-        replyToSubject = "";
-        inbox.clear();
-        sent.clear();
-}
+        emailUtente = "";
+        nomeCompleto = "";
+        codiceSessione = "";
+        destinatarioRisposta = "";
+        oggettoRisposta = "";
+        postaArrivo.clear();
+        postaInviata.clear();
+    }
 
-    /**
-     * Salva temporaneamente destinatario e oggetto per preparare una risposta rapida.
-     *
-     * @param recipient indirizzo o username a cui rispondere
-     * @param subject oggetto precompilato con prefisso "Re: "
-     */
-    public static void setReplyDraft(String recipient, String subject){
-        replyToRecipient = recipient;
-        replyToSubject = subject;
-}
+    /** Salva destinatario e oggetto per precompilare una risposta. */
+    public static void setReplyDraft(String destinatario, String oggetto){
+        destinatarioRisposta = destinatario;
+        oggettoRisposta = oggetto;
+    }
 
-    /**
-     * Legge e azzera subito il destinatario salvato per la risposta rapida.
-     *
-     * @return destinatario precompilato oppure stringa vuota
-     */
+    /** Legge e azzera il destinatario della risposta. */
     public static String consumeReplyRecipient(){
-        String r = replyToRecipient;
-        replyToRecipient = "";
-        return r;
-}
+        String destinatario = destinatarioRisposta;
+        destinatarioRisposta = "";
+        return destinatario;
+    }
 
-    /**
-     * Legge e azzera subito l'oggetto salvato per la risposta rapida.
-     *
-     * @return oggetto precompilato oppure stringa vuota
-     */
+    /** Legge e azzera l'oggetto della risposta. */
     public static String consumeReplySubject(){
-        String s = replyToSubject;
-        replyToSubject = "";
-        return s;
-}
+        String oggetto = oggettoRisposta;
+        oggettoRisposta = "";
+        return oggetto;
+    }
 }

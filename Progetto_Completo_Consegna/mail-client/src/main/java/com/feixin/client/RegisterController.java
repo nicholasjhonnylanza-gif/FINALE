@@ -9,7 +9,11 @@ import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
 import javafx.scene.paint.Color;
 
-public class RegisterController {
+/**
+ * Controller della schermata di registrazione.
+ * Controlla i campi inseriti e crea un nuovo account sul server.
+ */
+public class RegisterController{
 
     @FXML private TextField nomeField;
     @FXML private TextField cognomeField;
@@ -18,59 +22,67 @@ public class RegisterController {
     @FXML private PasswordField confermaPasswordField;
     @FXML private Label feedbackLabel;
 
-    private final AuthClientService authService = new AuthClientService();
-    private boolean busy = false;
+    private final AuthClientService servizioAccesso = new AuthClientService();
+    private boolean inCorso = false;
 
+    /** Gestisce il clic sul pulsante Registrati. */
     @FXML
-    private void handleRegistrati() {
-        if (busy) return;
+    private void handleRegistrati(){
+        if(inCorso)return;
 
         String nome = nomeField.getText().trim();
         String cognome = cognomeField.getText().trim();
-        String user = usernameField.getText().trim().toLowerCase();
-        String pass = passwordField.getText();
-        String confirm = confermaPasswordField.getText();
+        String utente = usernameField.getText().trim().toLowerCase();
+        String password = passwordField.getText();
+        String conferma = confermaPasswordField.getText();
 
-        if (nome.isEmpty() || cognome.isEmpty() || user.isEmpty()) {
-            feedbackLabel.setTextFill(Color.web("#DC2626"));
-            feedbackLabel.setText("Compila nome, cognome e username.");
-            return;
-        }
-        if (pass.length() < 6) {
-            feedbackLabel.setTextFill(Color.web("#DC2626"));
-            feedbackLabel.setText("La password deve contenere almeno 6 caratteri.");
-            return;
-        }
-        if (!pass.equals(confirm)) {
-            feedbackLabel.setTextFill(Color.web("#DC2626"));
-            feedbackLabel.setText("Le due password non coincidono.");
-            return;
-        }
+        if(!validaCampi(nome, cognome, utente, password, conferma))return;
 
-        String defaultDomain = ClientConfig.get("mail.domain", "azienda.local");
-        String email = user.contains("@") ? user : user + "@" + defaultDomain;
+        String dominio = ClientConfig.get("mail.domain", "azienda.local");
+        String email = utente.contains("@")? utente : utente + "@" + dominio;
 
-        busy = true;
-        feedbackLabel.setTextFill(Color.web("#0056D2"));
-        feedbackLabel.setText("Registrazione in corso...");
+        inCorso = true;
+        mostraMessaggio(Color.BLUE, "Registrazione in corso...");
 
-        new Thread(() -> {
-            AuthResponse res = authService.register(nome, cognome, email, pass);
-            Platform.runLater(() -> {
-                busy = false;
-                if (res.success()) {
-                    feedbackLabel.setTextFill(Color.web("#16A34A"));
-                    feedbackLabel.setText("Account " + email + " creato! Ora clicca su Accedi.");
-                } else {
-                    feedbackLabel.setTextFill(Color.web("#DC2626"));
-                    feedbackLabel.setText(res.message());
+        new Thread(()->{
+            AuthResponse risposta = servizioAccesso.register(nome, cognome, email, password);
+            Platform.runLater(()->{
+                inCorso = false;
+                if(risposta.success()){
+                    mostraMessaggio(Color.GREEN, "Account " + email + " creato! Ora clicca su Accedi.");
+                }else{
+                    mostraMessaggio(Color.RED, "Errore: " + risposta.message());
                 }
             });
         }).start();
     }
 
+    /** Verifica che tutti i campi siano compilati correttamente. */
+    private boolean validaCampi(String nome, String cognome, String utente, String password, String conferma){
+        if(nome.isEmpty()|| cognome.isEmpty()|| utente.isEmpty()){
+            mostraMessaggio(Color.RED, "Errore: compila nome, cognome e username.");
+            return false;
+        }
+        if(password.length()< 6){
+            mostraMessaggio(Color.RED, "Errore: la password deve avere almeno 6 caratteri.");
+            return false;
+        }
+        if(!password.equals(conferma)){
+            mostraMessaggio(Color.RED, "Errore: le due password non coincidono.");
+            return false;
+        }
+        return true;
+    }
+
+    /** Torna alla schermata di login. */
     @FXML
-    private void goToLogin() throws Exception {
+    private void goToLogin()throws Exception{
         App.setRoot("login");
+    }
+
+    /** Aggiorna testo e colore dell'etichetta di stato. */
+    private void mostraMessaggio(Color colore, String testo){
+        feedbackLabel.setTextFill(colore);
+        feedbackLabel.setText(testo);
     }
 }

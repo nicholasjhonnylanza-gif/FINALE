@@ -16,6 +16,7 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
 import javafx.fxml.FXML;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
@@ -28,9 +29,15 @@ import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 import javafx.util.Duration;
 
-public class MainController {
+/**
+ * Controller JavaFX della schermata principale del client email.
+ * Gestisce cartelle, ricerca, lettura dei messaggi, allegati,
+ * eliminazione/ripristino e sincronizzazione automatica.
+ */
+public class MainController{
 
-    private enum Folder { INBOX, SENT, TRASH }
+    /** Cartelle disponibili nel client. */
+    private enum Cartella{INBOX, SENT, TRASH}
 
     @FXML private Label userEmailLabel;
     @FXML private Label folderTitleLabel;
@@ -57,348 +64,361 @@ public class MainController {
     @FXML private HBox attachmentsBox;
     @FXML private Label attachmentNameLabel;
 
-    private final MailClientService mailService = new MailClientService();
-    private final AuthClientService authService = new AuthClientService();
-    private final ObservableList<EmailItem> trashItems = FXCollections.observableArrayList();
+    private final MailClientService servizioEmail = new MailClientService();
+    private final AuthClientService servizioAccesso = new AuthClientService();
+    private final ObservableList<EmailItem> cestino = FXCollections.observableArrayList();
 
-    private FilteredList<EmailItem> currentFilteredList;
-    private Folder currentFolder = Folder.INBOX;
-    private Timeline autoSyncTimeline;
+    private FilteredList<EmailItem> listaFiltrata;
+    private Cartella cartellaCorrente = Cartella.INBOX;
+    private Timeline timerAggiornamento;
 
-    private static final String NAV_ACTIVE = "-fx-background-color: #E0E7FF; -fx-text-fill: #0056D2; -fx-font-weight: bold; -fx-background-radius: 6; -fx-cursor: hand;";
-    private static final String NAV_IDLE   = "-fx-background-color: transparent; -fx-text-fill: #334155; -fx-background-radius: 6; -fx-cursor: hand;";
+    private static final String STILE_ATTIVO = "-fx-background-color: #E0E7FF; -fx-text-fill: #0056D2; -fx-font-weight: bold; -fx-background-radius: 6; -fx-cursor: hand;";
+    private static final String STILE_NORMALE = "-fx-background-color: transparent; -fx-text-fill: #334155; -fx-background-radius: 6; -fx-cursor: hand;";
 
+    /** Inizializza la vista, i controlli e l'aggiornamento automatico. */
     @FXML
-    public void initialize() {
+    public void initialize(){
         userEmailLabel.setText(SessionContext.getCurrentUserEmail());
-        setDetailVisible(false);
-        setupEmailCellFactory();
-
-        emailListView.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, selected) -> {
-            if (selected == null) {
-                setDetailVisible(false);
-                return;
-            }
-
-            setDetailVisible(true);
-            detailSubjectLabel.setText(selected.subject());
-            detailSenderLabel.setText(currentFolder == Folder.SENT
-                    ? "A: " + selected.recipient()
-                    : "Da: " + selected.sender());
-            detailDateLabel.setText(selected.date());
-            detailBodyArea.setText(stripBasicHtml(selected.body()));
-
-            List<Allegato> atts = selected.attachments();
-            if (atts != null && !atts.isEmpty()) {
-                Allegato first = atts.get(0);
-                String extra = atts.size() > 1 ? " (+" + (atts.size() - 1) + " altri)" : "";
-                attachmentNameLabel.setText("📎 " + first.getNomeFile() + extra);
-                attachmentsBox.setVisible(true);
-                attachmentsBox.setManaged(true);
-            } else {
-                attachmentsBox.setVisible(false);
-                attachmentsBox.setManaged(false);
-            }
-
-            if (currentFolder == Folder.INBOX && !selected.read() && selected.id() > 0) {
-                int index = SessionContext.getInbox().indexOf(selected);
-                if (index >= 0) {
-                    EmailItem readItem = new EmailItem(
-                            selected.id(), selected.sender(), selected.recipient(),
-                            selected.subject(), selected.body(), selected.date(),
-                            true, selected.attachments()
-                    );
-                    SessionContext.getInbox().set(index, readItem);
-                    emailListView.getSelectionModel().select(readItem);
-                    updateUnreadBadge();
-                }
-                new Thread(() -> mailService.markAsRead(SessionContext.getAuthToken(), selected.id())).start();
-            }
-        });
-
-        searchField.textProperty().addListener((obs, oldText, query) -> {
-            if (currentFilteredList == null) return;
-            String q = query == null ? "" : query.trim().toLowerCase();
-            currentFilteredList.setPredicate(item -> q.isEmpty()
-                    || item.subject().toLowerCase().contains(q)
-                    || item.sender().toLowerCase().contains(q)
-                    || item.recipient().toLowerCase().contains(q));
-        });
-
-        autoSyncTimeline = new Timeline(new KeyFrame(Duration.seconds(20), e -> {
-            if (currentFolder != Folder.TRASH) {
-                syncCurrentFolder(true);
-            }
-        }));
-        autoSyncTimeline.setCycleCount(Timeline.INDEFINITE);
-        autoSyncTimeline.play();
-
+        mostraDettagli(false);
+        impostaGraficaLista();
+        attivaSelezioneEmail();
+        attivaRicerca();
+        avviaAggiornamentoAutomatico();
         showInbox();
     }
 
-    private void setupEmailCellFactory() {
-        emailListView.setCellFactory(list -> new ListCell<>() {
+    /** Mostra i dettagli dell'email cliccata e la segna come letta. */
+    private void attivaSelezioneEmail(){
+        emailListView.getSelectionModel().selectedItemProperty().addListener((osservatore, vecchia, email)->{
+            if(email == null){
+                mostraDettagli(false);
+                return;
+            }
+            riempiDettagli(email);
+            segnaComeLetta(email);
+        });
+    }
+
+    /** Compila i campi del pannello di lettura con i dati dell'email. */
+    private void riempiDettagli(EmailItem email){
+        mostraDettagli(true);
+        detailSubjectLabel.setText(email.subject());
+        detailSenderLabel.setText(cartellaCorrente == Cartella.SENT ? "A: " + email.recipient(): "Da: " + email.sender());
+        detailDateLabel.setText(email.date());
+        detailBodyArea.setText(pulisciHtml(email.body()));
+
+        List<Allegato> allegati = email.attachments();
+        boolean ciSonoAllegati = allegati != null && !allegati.isEmpty();
+        if(ciSonoAllegati){
+            String altri = allegati.size()> 1 ? " (+" +(allegati.size()- 1)+ " altri)" : "";
+            attachmentNameLabel.setText("📎 " + allegati.get(0).getNomeFile()+ altri);
+        }
+        impostaVisibile(attachmentsBox, ciSonoAllegati);
+    }
+
+    /** Segna un'email ricevuta come letta in locale e sul server. */
+    private void segnaComeLetta(EmailItem email){
+        if(cartellaCorrente != Cartella.INBOX || email.read()|| email.id()<= 0)return;
+
+        int posizione = SessionContext.getInbox().indexOf(email);
+        if(posizione >= 0){
+            EmailItem emailLetta = new EmailItem(
+                    email.id(), email.sender(), email.recipient(),
+                    email.subject(), email.body(), email.date(),
+                    true, email.attachments()
+            );
+            SessionContext.getInbox().set(posizione, emailLetta);
+            emailListView.getSelectionModel().select(emailLetta);
+            aggiornaContatoreNonLette();
+        }
+        new Thread(()->servizioEmail.markAsRead(SessionContext.getAuthToken(), email.id())).start();
+    }
+
+    /** Filtra la lista email in tempo reale mentre l'utente scrive. */
+    private void attivaRicerca(){
+        searchField.textProperty().addListener((osservatore, vecchioTesto, testo)->{
+            if(listaFiltrata == null)return;
+            String filtro = testo == null ? "" : testo.trim().toLowerCase();
+            listaFiltrata.setPredicate(email -> filtro.isEmpty()
+                    || email.subject().toLowerCase().contains(filtro)
+                    || email.sender().toLowerCase().contains(filtro)
+                    || email.recipient().toLowerCase().contains(filtro));
+        });
+    }
+
+    /** Aggiorna automaticamente inbox e posta inviata ogni 20 secondi. */
+    private void avviaAggiornamentoAutomatico(){
+        timerAggiornamento = new Timeline(new KeyFrame(Duration.seconds(20), evento ->{
+            if(cartellaCorrente != Cartella.TRASH)aggiornaCartella(true);
+        }));
+        timerAggiornamento.setCycleCount(Timeline.INDEFINITE);
+        timerAggiornamento.play();
+    }
+
+    /** Personalizza l'aspetto delle righe nella lista email. */
+    private void impostaGraficaLista(){
+        emailListView.setCellFactory(lista -> new ListCell<>(){
             @Override
-            protected void updateItem(EmailItem item, boolean empty) {
-                super.updateItem(item, empty);
-                if (empty || item == null) {
+            protected void updateItem(EmailItem email, boolean vuota){
+                super.updateItem(email, vuota);
+                if(vuota || email == null){
                     setText(null);
                     setStyle("");
                     return;
                 }
+                boolean nonLetta =(cartellaCorrente == Cartella.INBOX && !email.read());
+                String pallino = nonLetta ? "● " : "✓ ";
+                String graffetta =(email.attachments()!= null && !email.attachments().isEmpty())? " 📎" : "";
+                String contatto =(cartellaCorrente == Cartella.SENT)? email.recipient(): email.sender();
 
-                boolean isUnreadInbox = (currentFolder == Folder.INBOX && !item.read());
-                String statusMark = isUnreadInbox ? "● " : "✓ ";
-                String clip = (item.attachments() != null && !item.attachments().isEmpty()) ? " 📎" : "";
-                String peer = (currentFolder == Folder.SENT) ? item.recipient() : item.sender();
-
-                setText(statusMark + peer + " — " + item.subject() + clip + "\n    " + item.date());
-                if (isUnreadInbox) {
-                    setStyle("-fx-font-weight: bold; -fx-text-fill: #0F172A; -fx-background-color: #F0F7FF; -fx-padding: 8;");
-                } else {
-                    setStyle("-fx-font-weight: normal; -fx-text-fill: #475569; -fx-padding: 8;");
-                }
+                setText(pallino + contatto + " — " + email.subject()+ graffetta + "\n    " + email.date());
+                setStyle(nonLetta
+                        ? "-fx-font-weight: bold; -fx-text-fill: #0F172A; -fx-background-color: #F0F7FF; -fx-padding: 8;"
+                        : "-fx-font-weight: normal; -fx-text-fill: #475569; -fx-padding: 8;");
             }
         });
     }
 
+    /** Apre la Posta in arrivo. */
     @FXML
-    private void showInbox() {
-        currentFolder = Folder.INBOX;
-        folderTitleLabel.setText("Posta in arrivo");
-        updateNavStyles();
-        clearSelectionAndDetails();
-        currentFilteredList = new FilteredList<>(SessionContext.getInbox(), p -> true);
-        emailListView.setItems(currentFilteredList);
-        syncCurrentFolder(false);
+    private void showInbox(){
+        cambiaCartella(Cartella.INBOX, "Posta in arrivo", SessionContext.getInbox(), true);
     }
 
+    /** Apre la Posta inviata. */
     @FXML
-    private void showSent() {
-        currentFolder = Folder.SENT;
-        folderTitleLabel.setText("Posta inviata");
-        updateNavStyles();
-        clearSelectionAndDetails();
-        currentFilteredList = new FilteredList<>(SessionContext.getSent(), p -> true);
-        emailListView.setItems(currentFilteredList);
-        syncCurrentFolder(false);
+    private void showSent(){
+        cambiaCartella(Cartella.SENT, "Posta inviata", SessionContext.getSent(), true);
     }
 
+    /** Apre la Posta eliminata. */
     @FXML
-    private void showTrash() {
-        currentFolder = Folder.TRASH;
-        folderTitleLabel.setText("Posta Eliminata (" + trashItems.size() + ")");
-        updateNavStyles();
-        clearSelectionAndDetails();
-        currentFilteredList = new FilteredList<>(trashItems, p -> true);
-        emailListView.setItems(currentFilteredList);
+    private void showTrash(){
+        cambiaCartella(Cartella.TRASH, "Posta Eliminata (" + cestino.size()+ ")", cestino, false);
     }
 
+    /** Cambia cartella, aggiorna la grafica e scarica i dati se richiesto. */
+    private void cambiaCartella(Cartella cartella, String titolo, ObservableList<EmailItem> messaggi, boolean scarica){
+        cartellaCorrente = cartella;
+        folderTitleLabel.setText(titolo);
+        aggiornaStileMenu();
+        pulisciSelezione();
+        listaFiltrata = new FilteredList<>(messaggi, email -> true);
+        emailListView.setItems(listaFiltrata);
+        if(scarica)aggiornaCartella(false);
+    }
+
+    /** Aggiorna manualmente la cartella aperta. */
     @FXML
-    private void handleRefresh() {
-        if (currentFolder == Folder.TRASH) {
-            folderTitleLabel.setText("Posta Eliminata (" + trashItems.size() + ")");
-        } else {
-            syncCurrentFolder(false);
+    private void handleRefresh(){
+        if(cartellaCorrente == Cartella.TRASH){
+            aggiornaTitoloCestino();
+        }else{
+            aggiornaCartella(false);
         }
     }
 
-    private void syncCurrentFolder(boolean silent) {
-        String token = SessionContext.getAuthToken();
-        if (token == null || token.isBlank() || currentFolder == Folder.TRASH) return;
+    /** Scarica i messaggi dal server su un thread separato. */
+    private void aggiornaCartella(boolean silenziosa){
+        String codiceSessione = SessionContext.getAuthToken();
+        if(codiceSessione == null || codiceSessione.isBlank()|| cartellaCorrente == Cartella.TRASH)return;
 
-        Folder targetFolder = currentFolder;
-        if (!silent) {
-            setLoading(true);
-        }
+        Cartella cartellaDaAggiornare = cartellaCorrente;
+        if(!silenziosa)impostaCaricamento(true);
 
-        new Thread(() -> {
-            MailResult res = (targetFolder == Folder.INBOX)
-                    ? mailService.fetchInbox(token)
-                    : mailService.fetchSent(token);
-            Platform.runLater(() -> {
-                if (!silent) {
-                    setLoading(false);
-                }
-                if (res.success()) {
-                    if (targetFolder == Folder.INBOX) {
-                        SessionContext.getInbox().setAll(res.emails());
-                        updateUnreadBadge();
-                    } else if (targetFolder == Folder.SENT) {
-                        SessionContext.getSent().setAll(res.emails());
+        new Thread(()->{
+            MailResult risultato =(cartellaDaAggiornare == Cartella.INBOX)
+                    ? servizioEmail.fetchInbox(codiceSessione)
+                    : servizioEmail.fetchSent(codiceSessione);
+            Platform.runLater(()->{
+                if(!silenziosa)impostaCaricamento(false);
+                if(risultato.success()){
+                    if(cartellaDaAggiornare == Cartella.INBOX){
+                        SessionContext.getInbox().setAll(risultato.emails());
+                        aggiornaContatoreNonLette();
+                    }else if(cartellaDaAggiornare == Cartella.SENT){
+                        SessionContext.getSent().setAll(risultato.emails());
                     }
-                } else if (!silent) {
-                    setDetailVisible(true);
-                    detailSubjectLabel.setText("Avviso sincronizzazione");
-                    detailBodyArea.setText(res.message());
+                }else if(!silenziosa){
+                    mostraDettagli(true);
+                    detailSubjectLabel.setText("Errore aggiornamento");
+                    detailBodyArea.setText(risultato.message());
                 }
             });
         }).start();
     }
 
+    /** Apre la finestra per scrivere un nuovo messaggio. */
     @FXML
-    private void handleNewMessage() {
-        try {
+    private void handleNewMessage(){
+        try{
             App.openModal("compose", "FeiXin - Nuovo Messaggio");
-            if (currentFolder != Folder.TRASH) {
-                syncCurrentFolder(false);
-            }
-        } catch (Exception e) {
-            setDetailVisible(true);
-            detailSubjectLabel.setText("Errore apertura finestra composizione: " + e.getMessage());
+            if(cartellaCorrente != Cartella.TRASH)aggiornaCartella(false);
+        }catch(Exception errore){
+            mostraDettagli(true);
+            detailSubjectLabel.setText("Errore apertura finestra: " + errore.getMessage());
         }
     }
 
+    /** Prepara la risposta al messaggio selezionato. */
     @FXML
-    private void handleReply() {
-        EmailItem selected = emailListView.getSelectionModel().getSelectedItem();
-        if (selected == null) return;
+    private void handleReply(){
+        EmailItem email = emailListView.getSelectionModel().getSelectedItem();
+        if(email == null)return;
 
-        String targetEmail = (currentFolder == Folder.SENT) ? selected.recipient() : selected.sender();
-        String defaultDomain = "@" + ClientConfig.get("mail.domain", "azienda.local");
-        String cleanUser = targetEmail.endsWith(defaultDomain)
-                ? targetEmail.substring(0, targetEmail.length() - defaultDomain.length())
-                : targetEmail;
+        String destinatario =(cartellaCorrente == Cartella.SENT)? email.recipient(): email.sender();
+        String dominio = "@" + ClientConfig.get("mail.domain", "azienda.local");
+        String utente = destinatario.endsWith(dominio)
+                ? destinatario.substring(0, destinatario.length()- dominio.length())
+                : destinatario;
+        String oggetto = email.subject().startsWith("Re: ")? email.subject(): "Re: " + email.subject();
 
-        String subject = selected.subject().startsWith("Re: ")
-                ? selected.subject()
-                : "Re: " + selected.subject();
-
-        SessionContext.setReplyDraft(cleanUser, subject);
+        SessionContext.setReplyDraft(utente, oggetto);
         handleNewMessage();
     }
 
+    /** Sposta l'email nel cestino oppure la elimina definitivamente. */
     @FXML
-    private void handleDelete() {
-        EmailItem selected = emailListView.getSelectionModel().getSelectedItem();
-        if (selected == null) return;
+    private void handleDelete(){
+        EmailItem email = emailListView.getSelectionModel().getSelectedItem();
+        if(email == null)return;
 
-        clearSelectionAndDetails();
+        pulisciSelezione();
+        boolean ricevuta = isEmailRicevuta(email);
 
-        if (currentFolder == Folder.TRASH) {
-            trashItems.remove(selected);
-            folderTitleLabel.setText("Posta Eliminata (" + trashItems.size() + ")");
-            if (selected.id() > 0) {
-                String token = SessionContext.getAuthToken();
-                boolean isInboxMsg = SessionContext.getCurrentUserEmail() == null || !SessionContext.getCurrentUserEmail().equalsIgnoreCase(selected.sender());
-                new Thread(() -> mailService.deleteMessage(token, selected.id(), isInboxMsg)).start();
+        if(cartellaCorrente == Cartella.TRASH){
+            cestino.remove(email);
+            aggiornaTitoloCestino();
+        }else{
+            if(cartellaCorrente == Cartella.INBOX){
+                SessionContext.getInbox().remove(email);
+                aggiornaContatoreNonLette();
+            }else{
+                SessionContext.getSent().remove(email);
             }
-            return;
+            if(!cestino.contains(email))cestino.add(0, email);
         }
 
-        boolean wasInbox = (currentFolder == Folder.INBOX);
-        if (wasInbox) {
-            SessionContext.getInbox().remove(selected);
-            updateUnreadBadge();
-        } else {
-            SessionContext.getSent().remove(selected);
-        }
-
-        if (!trashItems.contains(selected)) {
-            trashItems.add(0, selected);
-        }
-
-        if (selected.id() > 0) {
-            String token = SessionContext.getAuthToken();
-            new Thread(() -> mailService.deleteMessage(token, selected.id(), wasInbox)).start();
+        if(email.id()> 0){
+            String codiceSessione = SessionContext.getAuthToken();
+            new Thread(()->servizioEmail.deleteMessage(codiceSessione, email.id(), ricevuta)).start();
         }
     }
 
+    /** Ripristina un'email dal cestino nella cartella originale. */
     @FXML
-    private void handleRestore() {
-        EmailItem selected = emailListView.getSelectionModel().getSelectedItem();
-        if (selected == null || currentFolder != Folder.TRASH) return;
+    private void handleRestore(){
+        EmailItem email = emailListView.getSelectionModel().getSelectedItem();
+        if(email == null || cartellaCorrente != Cartella.TRASH)return;
 
-        trashItems.remove(selected);
-        String myEmail = SessionContext.getCurrentUserEmail();
-        if (myEmail != null && myEmail.equalsIgnoreCase(selected.sender())) {
-            SessionContext.getSent().add(0, selected);
-        } else {
-            SessionContext.getInbox().add(0, selected);
-            updateUnreadBadge();
+        cestino.remove(email);
+        if(isEmailRicevuta(email)){
+            SessionContext.getInbox().add(0, email);
+            aggiornaContatoreNonLette();
+        }else{
+            SessionContext.getSent().add(0, email);
         }
-        folderTitleLabel.setText("Posta Eliminata (" + trashItems.size() + ")");
-        clearSelectionAndDetails();
+        aggiornaTitoloCestino();
+        pulisciSelezione();
     }
 
+    /** Salva su disco il primo allegato dell'email selezionata. */
     @FXML
-    private void handleDownloadAttachment() {
-        EmailItem selected = emailListView.getSelectionModel().getSelectedItem();
-        if (selected == null || selected.attachments() == null || selected.attachments().isEmpty()) return;
+    private void handleDownloadAttachment(){
+        EmailItem email = emailListView.getSelectionModel().getSelectedItem();
+        if(email == null || email.attachments()== null || email.attachments().isEmpty())return;
 
-        Allegato att = selected.attachments().get(0);
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle("Salva allegato");
-        chooser.setInitialFileName(att.getNomeFile());
-        File dest = chooser.showSaveDialog(emailListView.getScene().getWindow());
-        if (dest != null) {
-            try {
-                byte[] data = Base64.getDecoder().decode(att.getContenutoBase64());
-                Files.write(dest.toPath(), data);
-            } catch (Exception ex) {
-                detailBodyArea.setText("Errore salvataggio allegato: " + ex.getMessage());
+        Allegato allegato = email.attachments().get(0);
+        FileChooser finestraFile = new FileChooser();
+        finestraFile.setTitle("Salva allegato");
+        finestraFile.setInitialFileName(allegato.getNomeFile());
+        File destinazione = finestraFile.showSaveDialog(emailListView.getScene().getWindow());
+
+        if(destinazione != null){
+            try{
+                Files.write(destinazione.toPath(), Base64.getDecoder().decode(allegato.getContenutoBase64()));
+            }catch(Exception errore){
+                detailBodyArea.setText("Errore salvataggio allegato: " + errore.getMessage());
             }
         }
     }
 
+    /** Chiude la sessione e torna alla schermata di login. */
     @FXML
-    private void handleLogout() throws Exception {
-        if (autoSyncTimeline != null) {
-            autoSyncTimeline.stop();
-        }
-        String token = SessionContext.getAuthToken();
+    private void handleLogout()throws Exception{
+        if(timerAggiornamento != null)timerAggiornamento.stop();
+        String codiceSessione = SessionContext.getAuthToken();
         SessionContext.clear();
-        new Thread(() -> authService.logout(token)).start();
+        new Thread(()->servizioAccesso.logout(codiceSessione)).start();
         App.setRoot("login");
     }
 
-    private void setDetailVisible(boolean visible) {
-        detailContainer.setVisible(visible);
-        detailContainer.setManaged(visible);
-        emptyStateBox.setVisible(!visible);
-        emptyStateBox.setManaged(!visible);
-
-        boolean inTrash = (currentFolder == Folder.TRASH);
-        replyButton.setVisible(!inTrash);
-        replyButton.setManaged(!inTrash);
-        restoreButton.setVisible(inTrash);
-        restoreButton.setManaged(inTrash);
-        deleteButton.setText(inTrash ? "Elimina definitivamente" : "Elimina");
+    /** Controlla se l'email appartiene alla posta in arrivo dell'utente. */
+    private boolean isEmailRicevuta(EmailItem email){
+        if(cartellaCorrente == Cartella.INBOX)return true;
+        if(cartellaCorrente == Cartella.SENT)return false;
+        String miaEmail = SessionContext.getCurrentUserEmail();
+        return miaEmail == null || !miaEmail.equalsIgnoreCase(email.sender());
     }
 
-    private void clearSelectionAndDetails() {
+    /** Mostra o nasconde un elemento grafico JavaFX. */
+    private void impostaVisibile(Node elemento, boolean visibile){
+        elemento.setVisible(visibile);
+        elemento.setManaged(visibile);
+    }
+
+    /** Mostra o nasconde il pannello di lettura e adatta i pulsanti. */
+    private void mostraDettagli(boolean visibile){
+        impostaVisibile(detailContainer, visibile);
+        impostaVisibile(emptyStateBox, !visibile);
+
+        boolean nelCestino =(cartellaCorrente == Cartella.TRASH);
+        impostaVisibile(replyButton, !nelCestino);
+        impostaVisibile(restoreButton, nelCestino);
+        deleteButton.setText(nelCestino ? "Elimina definitivamente" : "Elimina");
+    }
+
+    /** Svuota la selezione e i campi del pannello di lettura. */
+    private void pulisciSelezione(){
         emailListView.getSelectionModel().clearSelection();
         detailSubjectLabel.setText("");
         detailSenderLabel.setText("");
         detailDateLabel.setText("");
         detailBodyArea.clear();
-        attachmentsBox.setVisible(false);
-        attachmentsBox.setManaged(false);
-        setDetailVisible(false);
+        impostaVisibile(attachmentsBox, false);
+        mostraDettagli(false);
     }
 
-    private void setLoading(boolean loading) {
-        loadingSpinner.setVisible(loading);
-        loadingSpinner.setManaged(loading);
-        refreshButton.setDisable(loading);
+    /** Mostra o nasconde l'indicatore di caricamento. */
+    private void impostaCaricamento(boolean attivo){
+        impostaVisibile(loadingSpinner, attivo);
+        refreshButton.setDisable(attivo);
     }
 
-    private void updateNavStyles() {
-        inboxNavButton.setStyle(currentFolder == Folder.INBOX ? NAV_ACTIVE : NAV_IDLE);
-        sentNavButton.setStyle(currentFolder == Folder.SENT ? NAV_ACTIVE : NAV_IDLE);
-        trashNavButton.setStyle(currentFolder == Folder.TRASH ? NAV_ACTIVE : NAV_IDLE);
+    /** Evidenzia nel menu laterale la cartella selezionata. */
+    private void aggiornaStileMenu(){
+        inboxNavButton.setStyle(cartellaCorrente == Cartella.INBOX ? STILE_ATTIVO : STILE_NORMALE);
+        sentNavButton.setStyle(cartellaCorrente == Cartella.SENT ? STILE_ATTIVO : STILE_NORMALE);
+        trashNavButton.setStyle(cartellaCorrente == Cartella.TRASH ? STILE_ATTIVO : STILE_NORMALE);
     }
 
-    private void updateUnreadBadge() {
-        long unread = SessionContext.getInbox().stream().filter(m -> !m.read()).count();
-        inboxNavButton.setText(unread > 0 ? "Posta in arrivo (" + unread + ")" : "Posta in arrivo");
+    /** Aggiorna il numero di email non lette sul pulsante Posta in arrivo. */
+    private void aggiornaContatoreNonLette(){
+        long nonLette = SessionContext.getInbox().stream().filter(email -> !email.read()).count();
+        inboxNavButton.setText(nonLette > 0 ? "Posta in arrivo (" + nonLette + ")" : "Posta in arrivo");
     }
 
-    private String stripBasicHtml(String text) {
-        if (text == null) return "";
-        return text.replaceAll("(?i)<br\\s*/?>", "\n")
-                   .replaceAll("(?i)</p>", "\n\n")
-                   .replaceAll("<[^>]+>", "")
-                   .trim();
+    /** Aggiorna il titolo del cestino con il numero di messaggi presenti. */
+    private void aggiornaTitoloCestino(){
+        folderTitleLabel.setText("Posta Eliminata (" + cestino.size()+ ")");
+    }
+
+    /** Rimuove i tag HTML dal testo per renderlo leggibile nella TextArea. */
+    private String pulisciHtml(String testo){
+        if(testo == null)return "";
+        return testo.replaceAll("(?i)<br\\s*/?>", "\n")
+                    .replaceAll("(?i)</p>", "\n\n")
+                    .replaceAll("<[^>]+>", "")
+                    .trim();
     }
 }

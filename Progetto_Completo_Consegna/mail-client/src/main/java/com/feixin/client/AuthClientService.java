@@ -28,87 +28,71 @@ public class AuthClientService{
 
     /**
      * Risultato strutturato restituito dopo un tentativo di accesso o registrazione.
-     *
-     * @param success true se il server ha accettato l'operazione
-     * @param message messaggio informativo o di errore da mostrare all'utente
-     * @param fullName nome completo dell'utente autenticato
-     * @param email indirizzo email aziendale confermato
-     * @param token codice di sessione UUID rilasciato dal server
      */
     public record AuthResponse(boolean success, String message, String fullName, String email, String token){}
 
     /**
      * Invia le credenziali al server di autenticazione per effettuare l'accesso.
-     *
-     * @param email indirizzo email aziendale dell'utente
-     * @param password password inserita nel modulo di login
-     * @return oggetto AuthResponse con l'esito e il token di sessione in caso di successo
      */
     public AuthResponse login(String email, String password){
         try{
             //Costruisce il documento XML di richiesta con azione LOGIN
             Document doc = XMLHelper.newDocument();
-            Element root = doc.createElement("richiesta");
-            root.setAttribute("azione", "LOGIN");
-            doc.appendChild(root);
+            Element contenuto = doc.createElement("richiesta");
+            contenuto.setAttribute("azione", "LOGIN");
+            doc.appendChild(contenuto);
 
-            XMLHelper.appendTextElement(doc, root, "username", email);
-            XMLHelper.appendTextElement(doc, root, "password", password);
+            XMLHelper.appendTextElement(doc, contenuto, "username", email);
+            XMLHelper.appendTextElement(doc, contenuto, "password", password);
 
             //Spedisce l'XML su socket cifrato e analizza in sicurezza la risposta del server
-            String rawResp = sendXml(XMLHelper.documentToSingleLineString(doc));
-            Document respDoc = XMLHelper.parseSecure(rawResp);
-            Element respRoot = respDoc.getDocumentElement();
+            String risposta = sendXml(XMLHelper.documentToSingleLineString(doc));
+            Document rispostaDoc = XMLHelper.parseSecure(risposta);
+            Element respcontenuto = rispostaDoc.getDocumentElement();
 
-            boolean ok = "OK".equalsIgnoreCase(respRoot.getAttribute("stato"));
-            String msg = XMLHelper.getTagText(respRoot, "messaggio");
+            boolean ok = "OK".equalsIgnoreCase(respcontenuto.getAttribute("stato"));
+            String msg = XMLHelper.getTagText(respcontenuto, "messaggio");
             if(ok){
-                String fullName = XMLHelper.getTagText(respRoot, "nomeCompleto");
-                String username = XMLHelper.getTagText(respRoot, "username");
-                String token = XMLHelper.getTagText(respRoot, "token");
+                String fullName = XMLHelper.getTagText(respcontenuto, "nomeCompleto");
+                String username = XMLHelper.getTagText(respcontenuto, "username");
+                String token = XMLHelper.getTagText(respcontenuto, "token");
                 return new AuthResponse(true, msg, fullName, username.isBlank() ? email : username, token);
 }
             return new AuthResponse(false, msg.isBlank() ? "Accesso negato." : msg, "", email, "");
-}catch(Exception e){
-            return new AuthResponse(false, "Errore connessione AuthServer: " + e.getMessage(), "", email, "");
-}
-}
+        }catch(Exception e){
+                    return new AuthResponse(false, "Errore connessione AuthServer: " + e.getMessage(), "", email, "");
+        }
+    }
 
     /**
      * Invia i dati anagrafici e le credenziali al server per creare un nuovo account aziendale.
-     *
-     * @param nome nome di battesimo dell'utente
-     * @param cognome cognome dell'utente
-     * @param email indirizzo email aziendale scelto
-     * @param password password scelta per il nuovo account
-     * @return oggetto AuthResponse con conferma di creazione o motivo del rifiuto
      */
     public AuthResponse register(String nome, String cognome, String email, String password){
         try{
             //Unisce nome e cognome in un'unica stringa pulita
             String nomeCompleto =(nome + " " + cognome).trim();
 
-            //Prepara la richiesta XML con azione REGISTER
+            //Prepara la richiesta XML
             Document doc = XMLHelper.newDocument();
-            Element root = doc.createElement("richiesta");
-            root.setAttribute("azione", "REGISTER");
-            doc.appendChild(root);
+            Element contenuto = doc.createElement("richiesta");
+            contenuto.setAttribute("azione", "REGISTER");
+            doc.appendChild(contenuto);
 
-            XMLHelper.appendTextElement(doc, root, "nomeCompleto", nomeCompleto);
-            XMLHelper.appendTextElement(doc, root, "username", email);
-            XMLHelper.appendTextElement(doc, root, "password", password);
+            XMLHelper.appendTextElement(doc, contenuto, "nomeCompleto", nomeCompleto);
+            XMLHelper.appendTextElement(doc, contenuto, "username", email);
+            XMLHelper.appendTextElement(doc, contenuto, "password", password);
 
-            //Invia la richiesta al server e interpreta il messaggio di risposta
-            String rawResp = sendXml(XMLHelper.documentToSingleLineString(doc));
-            Document respDoc = XMLHelper.parseSecure(rawResp);
-            Element respRoot = respDoc.getDocumentElement();
+            //Invia la richiesta al server e messaggio di risposta
+            String risposta = sendXml(XMLHelper.documentToSingleLineString(doc));
+            Document rispostaDoc = XMLHelper.parseSecure(risposta);
+            Element respcontenuto = rispostaDoc.getDocumentElement();
 
-            boolean ok = "OK".equalsIgnoreCase(respRoot.getAttribute("stato"));
-            String msg = XMLHelper.getTagText(respRoot, "messaggio");
+            boolean ok = "OK".equalsIgnoreCase(respcontenuto.getAttribute("stato"));
+            String msg = XMLHelper.getTagText(respcontenuto, "messaggio");
             return new AuthResponse(ok, msg, nomeCompleto, email, "");
-}catch(Exception e){
-            return new AuthResponse(false, "Errore registrazione: " + e.getMessage(), "", email, "");
-}
+        }catch(Exception e){
+                    return new AuthResponse(false, "Errore registrazione: " + e.getMessage(), "", email, "");
+        }
 }
 
     /**
@@ -118,36 +102,32 @@ public class AuthClientService{
      */
     public void logout(String token){
         if(token == null || token.isBlank()) return;
-        try{
-            Document doc = XMLHelper.newDocument();
-            Element root = doc.createElement("richiesta");
-            root.setAttribute("azione", "LOGOUT");
-            doc.appendChild(root);
-            XMLHelper.appendTextElement(doc, root, "token", token);
-            sendXml(XMLHelper.documentToSingleLineString(doc));
-}catch(Exception ignored){}
-}
+            try{
+                Document doc = XMLHelper.newDocument();
+                Element contenuto = doc.createElement("richiesta");
+                contenuto.setAttribute("azione", "LOGOUT");
+                doc.appendChild(contenuto);
+                XMLHelper.appendTextElement(doc, contenuto, "token", token);
+                sendXml(XMLHelper.documentToSingleLineString(doc));
+            }catch(Exception ignored){}
+        }
 
     /**
      * Apre una connessione TCP/TLSv1.3 verso server-auth, invia una riga XML
      * e restituisce la risposta ricevuta dal server.
-     *
-     * @param xmlPayload stringa XML serializzata su singola riga
-     * @return stringa XML di risposta del server
-     * @throws Exception se si verifica un errore di rete o timeout
      */
-    private String sendXml(String xmlPayload) throws Exception{
+    private String sendXml(String contenutoXml) throws Exception{
         try(Socket socket = SocketFactoryHelper.connectSocket(AUTH_HOST, AUTH_PORT, TIMEOUT_MS);
             PrintWriter out = new PrintWriter(socket.getOutputStream(), true, StandardCharsets.UTF_8);
             BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))){
 
             //Spedisce il comando XML al server e attende la risposta sulla stessa connessione
-            out.println(xmlPayload);
+            out.println(contenutoXml);
             String response = in.readLine();
             if(response == null || response.isBlank()){
                 return XMLHelper.buildResponseXml(false, "Nessuna risposta dal server Auth.");
-}
+            }
             return response;
-}
-}
+        }
+    }
 }

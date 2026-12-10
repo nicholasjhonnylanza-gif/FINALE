@@ -13,9 +13,7 @@ import javafx.application.Application;
 public class Launcher{
 
     /**
-     * Configura le impostazioni di rete della JVM e avvia l'interfaccia grafica JavaFX.
-     *
-     * @param args eventuali parametri passati da riga di comando (non utilizzati)
+     * Configura le impostazioni e avvia l'interfaccia grafica JavaFX.
      */
     public static void main(String[] args){
         //Forza l'uso degli indirizzi IPv4 per evitare ritardi o blocchi con la rete VPN Tailscale

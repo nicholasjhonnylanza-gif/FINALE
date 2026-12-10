@@ -41,10 +41,6 @@ public class MailClientService{
 
     /**
      * Risultato restituito dalle operazioni di invio o sincronizzazione della posta.
-     *
-     * @param success true se l'operazione e' andata a buon fine
-     * @param message descrizione dell'esito o eventuale messaggio di errore
-     * @param emails elenco dei messaggi scaricati dal server (vuoto in caso di invio)
      */
     public record MailResult(boolean success, String message, List<EmailItem> emails){}
 
@@ -58,14 +54,6 @@ public class MailClientService{
     /**
      * Spedisce un messaggio di posta elettronica completo di eventuali file allegati
      * codificati in Base64 verso server-outbox.
-     *
-     * @param token codice di sessione dell'utente mittente
-     * @param sender indirizzo email del mittente
-     * @param recipient indirizzo email del destinatario
-     * @param subject oggetto dell'email
-     * @param body testo del messaggio
-     * @param attachments lista di allegati da includere nel payload XML
-     * @return risultato dell'operazione di invio
      */
     public MailResult sendEmail(String token, String sender, String recipient, String subject, String body, List<Allegato> attachments){
         try{
@@ -103,37 +91,27 @@ public class MailClientService{
             boolean ok = "OK".equalsIgnoreCase(respRoot.getAttribute("stato"));
             String msg = XMLHelper.getTagText(respRoot, "messaggio");
             return new MailResult(ok, msg, List.of());
-}catch(Exception e){
-            return new MailResult(false, "Errore invio messaggio: " + e.getMessage(), List.of());
-}
-}
+        }catch(Exception e){
+                    return new MailResult(false, "Errore invio messaggio: " + e.getMessage(), List.of());
+        }
+        }
 
     /**
      * Scarica dal server l'elenco aggiornato dei messaggi ricevuti (Posta in arrivo).
-     *
-     * @param token codice di sessione attivo
-     * @return risultato contenente la lista dei messaggi ricevuti
      */
     public MailResult fetchInbox(String token){
         return fetchFolder("SYNC_INBOX", token);
-}
+    }
 
     /**
      * Scarica dal server l'elenco aggiornato dei messaggi spediti (Posta inviata).
-     *
-     * @param token codice di sessione attivo
-     * @return risultato contenente la lista dei messaggi inviati
      */
     public MailResult fetchSent(String token){
         return fetchFolder("SYNC_SENT", token);
-}
+    }
 
     /**
      * Segnala a server-inbox che un messaggio ricevuto e' stato aperto e letto dall'utente.
-     *
-     * @param token codice di sessione attivo
-     * @param messageId identificativo numerico del messaggio letto
-     * @return true se il server ha aggiornato lo stato sul database
      */
     public boolean markAsRead(String token, int messageId){
         try{
@@ -147,18 +125,13 @@ public class MailClientService{
             String rawResp = sendXml(INBOX_HOST, INBOX_PORT, XMLHelper.documentToSingleLineString(doc));
             Document respDoc = XMLHelper.parseSecure(rawResp);
             return "OK".equalsIgnoreCase(respDoc.getDocumentElement().getAttribute("stato"));
-}catch(Exception e){
-            return false;
-}
-}
+        }catch(Exception e){
+                    return false;
+        }
+    }   
 
     /**
      * Richiede a server-inbox l'eliminazione logica di un messaggio dalla cartella indicata.
-     *
-     * @param token codice di sessione attivo
-     * @param messageId identificativo numerico del messaggio da eliminare
-     * @param isInbox true se il messaggio appartiene a Posta in arrivo, false se a Posta inviata
-     * @return true se il server conferma l'eliminazione
      */
     public boolean deleteMessage(String token, int messageId, boolean isInbox){
         try{
@@ -173,18 +146,14 @@ public class MailClientService{
             String rawResp = sendXml(INBOX_HOST, INBOX_PORT, XMLHelper.documentToSingleLineString(doc));
             Document respDoc = XMLHelper.parseSecure(rawResp);
             return "OK".equalsIgnoreCase(respDoc.getDocumentElement().getAttribute("stato"));
-}catch(Exception e){
-            return false;
-}
-}
+        }catch(Exception e){
+                    return false;
+        }
+    }
 
     /**
      * Metodo interno condiviso che interroga server-inbox (SYNC_INBOX o SYNC_SENT)
      * e ricostruisce la lista completa di EmailItem con i rispettivi allegati.
-     *
-     * @param action comando XML da inviare ("SYNC_INBOX" oppure "SYNC_SENT")
-     * @param token codice di sessione attivo
-     * @return risultato della sincronizzazione con la lista dei messaggi
      */
     private MailResult fetchFolder(String action, String token){
         try{
@@ -202,7 +171,7 @@ public class MailClientService{
             if(!"OK".equalsIgnoreCase(respRoot.getAttribute("stato"))){
                 String err = XMLHelper.getTagText(respRoot, "messaggio");
                 return new MailResult(false, err.isBlank() ? "Errore sincronizzazione." : err, List.of());
-}
+            }
 
             //Scorre tutti i nodi <messaggio> presenti nella risposta XML
             NodeList msgNodes = respRoot.getElementsByTagName("messaggio");
@@ -230,31 +199,25 @@ public class MailClientService{
                     try{
                         a.setIdAllegato(Integer.parseInt(attEl.getAttribute("id")));
                         a.setDimensioneByte(Long.parseLong(attEl.getAttribute("dimensioneByte")));
-}catch(NumberFormatException ignored){}
+                    }catch(NumberFormatException ignored){}
                     a.setIdMessaggio(id);
                     a.setNomeFile(attEl.getAttribute("nomeFile"));
                     a.setMimeType(attEl.getAttribute("mimeType"));
                     a.setContenutoBase64(attEl.getTextContent().trim());
                     allegati.add(a);
-}
+                }
 
                 items.add(new EmailItem(id, mittente, destinatario, oggetto, corpo, dataInvio, letto, allegati));
-}
+            }
             return new MailResult(true, "Sincronizzazione completata", items);
-}catch(Exception e){
-            return new MailResult(false, "Errore sincronizzazione: " + e.getMessage(), List.of());
-}
-}
+            }catch(Exception e){
+                        return new MailResult(false, "Errore sincronizzazione: " + e.getMessage(), List.of());
+            }
+    }
 
     /**
      * Apre un socket TCP/TLSv1.3 verso l'host e la porta specificati, invia il payload XML
      * su una singola riga e legge la risposta del server.
-     *
-     * @param host indirizzo IP o hostname del server di destinazione
-     * @param port porta TCP del servizio
-     * @param xmlPayload richiesta XML serializzata su singola riga
-     * @return stringa XML restituita dal server
-     * @throws Exception se la connessione fallisce o scade il timeout
      */
     private String sendXml(String host, int port, String xmlPayload) throws Exception{
         try(Socket socket = SocketFactoryHelper.connectSocket(host, port, TIMEOUT_MS);
@@ -265,8 +228,8 @@ public class MailClientService{
             String response = in.readLine();
             if(response == null || response.isBlank()){
                 return XMLHelper.buildResponseXml(false, "Nessuna risposta dal server (" + host + ":" + port + ").");
-}
+            }
             return response;
-}
-}
+        }
+    }
 }
