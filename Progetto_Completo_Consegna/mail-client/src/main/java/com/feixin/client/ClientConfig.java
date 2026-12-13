@@ -11,7 +11,7 @@ import it.azienda.mail.common.ConfigLoader;
  */
 public final class ClientConfig{
 
-    //Costruttore privato: impedisce di creare istanze di questa classe di supporto
+    //Costruttore privato
     private ClientConfig(){}
 
     /**
@@ -19,7 +19,7 @@ public final class ClientConfig{
      */
     public static String get(String key, String defaultValue){
         return ConfigLoader.get(key, defaultValue);
-}
+    }
 
     /**
      * Legge un parametro numerico intero dal file di configurazione del client.

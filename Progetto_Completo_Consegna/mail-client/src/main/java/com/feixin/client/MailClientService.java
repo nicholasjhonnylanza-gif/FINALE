@@ -1,10 +1,5 @@
 package com.feixin.client;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.io.PrintWriter;
-import java.net.Socket;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -15,17 +10,12 @@ import org.w3c.dom.NodeList;
 import com.feixin.client.SessionContext.EmailItem;
 
 import it.azienda.mail.common.Allegato;
-import it.azienda.mail.common.SocketFactoryHelper;
+import it.azienda.mail.common.AllegatoHelper;
 import it.azienda.mail.common.XMLHelper;
 
-/**
- * Servizio di rete del client dedicato allo scambio e alla gestione delle email.
- * Comunica con server-outbox (porta 5002) per spedire messaggi e allegati, e con
- * server-inbox (porta 5003) per scaricare le cartelle, segnare messaggi letti o eliminarli.
- *
- * @author Nicholas Jhonny Lanza
- * @version 2.0
- */
+//Servizio di rete del client dedicato allo scambio e alla gestione delle email.
+//Comunica con server-outbox (porta 5002) per spedire messaggi e allegati, e con
+//server-inbox (porta 5003) per scaricare le cartelle, segnare messaggi letti o eliminarli
 public class MailClientService{
 
     //Indirizzo e porta del microservizio Outbox (invio posta)
@@ -39,148 +29,92 @@ public class MailClientService{
     //Timeout di rete esteso (30 secondi) per supportare allegati fino a 20 MB
     private static final int TIMEOUT_MS = ClientConfig.getInt("mail.timeout", 30000);
 
-    /**
-     * Risultato restituito dalle operazioni di invio o sincronizzazione della posta.
-     */
+    //Risultato restituito dalle operazioni di invio o sincronizzazione della posta
     public record MailResult(boolean success, String message, List<EmailItem> emails){}
 
-    /**
-     * Spedisce un messaggio di posta elettronica senza file allegati.
-     */
+    //Spedisce un messaggio di posta elettronica senza file allegati
     public MailResult sendEmail(String token, String sender, String recipient, String subject, String body){
         return sendEmail(token, sender, recipient, subject, body, List.of());
-}
+    }
 
-    /**
-     * Spedisce un messaggio di posta elettronica completo di eventuali file allegati
-     * codificati in Base64 verso server-outbox.
-     */
+    //Spedisce un messaggio di posta elettronica completo di eventuali file allegati codificati in Base64
     public MailResult sendEmail(String token, String sender, String recipient, String subject, String body, List<Allegato> attachments){
         try{
             //Crea il documento XML con azione SEND e inserisce intestazioni e testo
-            Document doc = XMLHelper.newDocument();
-            Element root = doc.createElement("richiesta");
-            root.setAttribute("azione", "SEND");
-            doc.appendChild(root);
+            Document doc = XMLHelper.creaRichiesta("SEND",
+                    "token", token, "mittente", sender, "destinatario", recipient, "oggetto", subject, "corpo", body);
 
-            XMLHelper.appendTextElement(doc, root, "token", token);
-            XMLHelper.appendTextElement(doc, root, "mittente", sender);
-            XMLHelper.appendTextElement(doc, root, "destinatario", recipient);
-            XMLHelper.appendTextElement(doc, root, "oggetto", subject);
-            XMLHelper.appendTextElement(doc, root, "corpo", body);
-
-            //Serializza ogni file allegato come nodo XML con metadati e contenuto Base64
+            //Trasforma ogni file allegato in tag XML con metadati e contenuto Base64
             Element attListEl = doc.createElement("allegati");
             if(attachments != null){
-                for(Allegato a : attachments){
-                    Element attEl = doc.createElement("allegato");
-                    attEl.setAttribute("nomeFile", a.getNomeFile());
-                    attEl.setAttribute("mimeType", a.getMimeType());
-                    attEl.setAttribute("dimensioneByte", String.valueOf(a.getDimensioneByte()));
-                    attEl.setTextContent(a.getContenutoBase64());
-                    attListEl.appendChild(attEl);
-}
-}
-            root.appendChild(attListEl);
+                for(Allegato a : attachments)attListEl.appendChild(AllegatoHelper.toXmlElement(doc, a));
+            }
+            doc.getDocumentElement().appendChild(attListEl);
 
             //Invia il pacchetto XML a server-outbox e verifica la risposta
-            String rawResp = sendXml(OUTBOX_HOST, OUTBOX_PORT, XMLHelper.documentToSingleLineString(doc));
-            Document respDoc = XMLHelper.parseSecure(rawResp);
-            Element respRoot = respDoc.getDocumentElement();
-
-            boolean ok = "OK".equalsIgnoreCase(respRoot.getAttribute("stato"));
-            String msg = XMLHelper.getTagText(respRoot, "messaggio");
+            Element rispostaRoot = XMLHelper.inviaRichiestaXml(OUTBOX_HOST, OUTBOX_PORT, TIMEOUT_MS, doc);
+            boolean ok = "OK".equalsIgnoreCase(rispostaRoot.getAttribute("stato"));
+            String msg = XMLHelper.getTagText(rispostaRoot, "messaggio");
             return new MailResult(ok, msg, List.of());
         }catch(Exception e){
-                    return new MailResult(false, "Errore invio messaggio: " + e.getMessage(), List.of());
+            return new MailResult(false, "Errore invio messaggio: " + e.getMessage(), List.of());
         }
-        }
+    }
 
-    /**
-     * Scarica dal server l'elenco aggiornato dei messaggi ricevuti (Posta in arrivo).
-     */
+    //Scarica dal server l'elenco aggiornato dei messaggi ricevuti (Posta in arrivo)
     public MailResult fetchInbox(String token){
         return fetchFolder("SYNC_INBOX", token);
     }
 
-    /**
-     * Scarica dal server l'elenco aggiornato dei messaggi spediti (Posta inviata).
-     */
+    //Scarica dal server l'elenco aggiornato dei messaggi spediti (Posta inviata)
     public MailResult fetchSent(String token){
         return fetchFolder("SYNC_SENT", token);
     }
 
-    /**
-     * Segnala a server-inbox che un messaggio ricevuto e' stato aperto e letto dall'utente.
-     */
+    //Segnala a server-inbox che un messaggio ricevuto e' stato aperto e letto dall'utente
     public boolean markAsRead(String token, int messageId){
         try{
-            Document doc = XMLHelper.newDocument();
-            Element root = doc.createElement("richiesta");
-            root.setAttribute("azione", "MARK_READ");
-            doc.appendChild(root);
-            XMLHelper.appendTextElement(doc, root, "token", token);
-            XMLHelper.appendTextElement(doc, root, "idMessaggio", String.valueOf(messageId));
-
-            String rawResp = sendXml(INBOX_HOST, INBOX_PORT, XMLHelper.documentToSingleLineString(doc));
-            Document respDoc = XMLHelper.parseSecure(rawResp);
-            return "OK".equalsIgnoreCase(respDoc.getDocumentElement().getAttribute("stato"));
+            Document doc = XMLHelper.creaRichiesta("MARK_READ",
+                    "token", token, "idMessaggio", String.valueOf(messageId));
+            Element rispostaRoot = XMLHelper.inviaRichiestaXml(INBOX_HOST, INBOX_PORT, TIMEOUT_MS, doc);
+            return "OK".equalsIgnoreCase(rispostaRoot.getAttribute("stato"));
         }catch(Exception e){
-                    return false;
-        }
-    }   
-
-    /**
-     * Richiede a server-inbox l'eliminazione logica di un messaggio dalla cartella indicata.
-     */
-    public boolean deleteMessage(String token, int messageId, boolean isInbox){
-        try{
-            Document doc = XMLHelper.newDocument();
-            Element root = doc.createElement("richiesta");
-            root.setAttribute("azione", "DELETE");
-            doc.appendChild(root);
-            XMLHelper.appendTextElement(doc, root, "token", token);
-            XMLHelper.appendTextElement(doc, root, "idMessaggio", String.valueOf(messageId));
-            XMLHelper.appendTextElement(doc, root, "cartella", isInbox ? "INBOX" : "SENT");
-
-            String rawResp = sendXml(INBOX_HOST, INBOX_PORT, XMLHelper.documentToSingleLineString(doc));
-            Document respDoc = XMLHelper.parseSecure(rawResp);
-            return "OK".equalsIgnoreCase(respDoc.getDocumentElement().getAttribute("stato"));
-        }catch(Exception e){
-                    return false;
+            return false;
         }
     }
 
-    /**
-     * Metodo interno condiviso che interroga server-inbox (SYNC_INBOX o SYNC_SENT)
-     * e ricostruisce la lista completa di EmailItem con i rispettivi allegati.
-     */
+    //Richiede a server-inbox l'eliminazione di un messaggio dalla cartella indicata
+    public boolean deleteMessage(String token, int messageId, boolean isInbox){
+        try{
+            Document doc = XMLHelper.creaRichiesta("DELETE",
+                    "token", token, "idMessaggio", String.valueOf(messageId), "cartella", isInbox ? "INBOX" : "SENT");
+            Element rispostaRoot = XMLHelper.inviaRichiestaXml(INBOX_HOST, INBOX_PORT, TIMEOUT_MS, doc);
+            return "OK".equalsIgnoreCase(rispostaRoot.getAttribute("stato"));
+        }catch(Exception e){
+            return false;
+        }
+    }
+
+    //Interroga server-inbox (SYNC_INBOX o SYNC_SENT) e ricostruisce la lista completa con allegati
     private MailResult fetchFolder(String action, String token){
         try{
-            Document reqDoc = XMLHelper.newDocument();
-            Element reqRoot = reqDoc.createElement("richiesta");
-            reqRoot.setAttribute("azione", action);
-            reqDoc.appendChild(reqRoot);
-            XMLHelper.appendTextElement(reqDoc, reqRoot, "token", token);
-
             //Contatta server-inbox e verifica che la risposta abbia stato OK
-            String rawResp = sendXml(INBOX_HOST, INBOX_PORT, XMLHelper.documentToSingleLineString(reqDoc));
-            Document respDoc = XMLHelper.parseSecure(rawResp);
-            Element respRoot = respDoc.getDocumentElement();
+            Document doc = XMLHelper.creaRichiesta(action, "token", token);
+            Element rispostaRoot = XMLHelper.inviaRichiestaXml(INBOX_HOST, INBOX_PORT, TIMEOUT_MS, doc);
 
-            if(!"OK".equalsIgnoreCase(respRoot.getAttribute("stato"))){
-                String err = XMLHelper.getTagText(respRoot, "messaggio");
+            if(!"OK".equalsIgnoreCase(rispostaRoot.getAttribute("stato"))){
+                String err = XMLHelper.getTagText(rispostaRoot, "messaggio");
                 return new MailResult(false, err.isBlank() ? "Errore sincronizzazione." : err, List.of());
             }
 
-            //Scorre tutti i nodi <messaggio> presenti nella risposta XML
-            NodeList msgNodes = respRoot.getElementsByTagName("messaggio");
+            //Scorre tutti i <messaggio> presenti nella risposta XML
+            NodeList msgNodes = rispostaRoot.getElementsByTagName("messaggio");
             List<EmailItem> items = new ArrayList<>();
 
             for(int i = 0; i < msgNodes.getLength(); i++){
-                Element el =(Element)msgNodes.item(i);
+                Element el = (Element)msgNodes.item(i);
                 String idAttr = el.getAttribute("id");
-                if(idAttr == null || idAttr.isBlank()) continue;
+                if(idAttr == null || idAttr.isBlank())continue;
 
                 int id = Integer.parseInt(idAttr);
                 String mittente = XMLHelper.getTagText(el, "mittente");
@@ -192,44 +126,16 @@ public class MailClientService{
 
                 //Estrae eventuali allegati associati al singolo messaggio
                 List<Allegato> allegati = new ArrayList<>();
-                NodeList attNodes = el.getElementsByTagName("allegato");
-                for(int j = 0; j < attNodes.getLength(); j++){
-                    Element attEl =(Element)attNodes.item(j);
-                    Allegato a = new Allegato();
-                    try{
-                        a.setIdAllegato(Integer.parseInt(attEl.getAttribute("id")));
-                        a.setDimensioneByte(Long.parseLong(attEl.getAttribute("dimensioneByte")));
-                    }catch(NumberFormatException ignored){}
-                    a.setIdMessaggio(id);
-                    a.setNomeFile(attEl.getAttribute("nomeFile"));
-                    a.setMimeType(attEl.getAttribute("mimeType"));
-                    a.setContenutoBase64(attEl.getTextContent().trim());
-                    allegati.add(a);
+                NodeList allegatoMessaggio = el.getElementsByTagName("allegato");
+                for(int j = 0; j < allegatoMessaggio.getLength(); j++){
+                    allegati.add(AllegatoHelper.fromXmlElement((Element)allegatoMessaggio.item(j), id));
                 }
 
                 items.add(new EmailItem(id, mittente, destinatario, oggetto, corpo, dataInvio, letto, allegati));
             }
             return new MailResult(true, "Sincronizzazione completata", items);
-            }catch(Exception e){
-                        return new MailResult(false, "Errore sincronizzazione: " + e.getMessage(), List.of());
-            }
-    }
-
-    /**
-     * Apre un socket TCP/TLSv1.3 verso l'host e la porta specificati, invia il payload XML
-     * su una singola riga e legge la risposta del server.
-     */
-    private String sendXml(String host, int port, String xmlPayload) throws Exception{
-        try(Socket socket = SocketFactoryHelper.connectSocket(host, port, TIMEOUT_MS);
-            PrintWriter out = new PrintWriter(socket.getOutputStream(), true, StandardCharsets.UTF_8);
-            BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))){
-
-            out.println(xmlPayload);
-            String response = in.readLine();
-            if(response == null || response.isBlank()){
-                return XMLHelper.buildResponseXml(false, "Nessuna risposta dal server (" + host + ":" + port + ").");
-            }
-            return response;
+        }catch(Exception e){
+            return new MailResult(false, "Errore sincronizzazione: " + e.getMessage(), List.of());
         }
     }
 }

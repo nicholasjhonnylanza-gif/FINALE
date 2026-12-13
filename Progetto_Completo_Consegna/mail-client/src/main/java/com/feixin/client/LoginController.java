@@ -82,7 +82,7 @@ public class LoginController{
         App.setRoot("register");
     }
 
-    /** Aggiunge il dominio aziendale se lo username non contiene gia' @. */
+    /** Aggiunge il dominio aziendale */
     private String completaEmail(String utente){
         String dominio = ClientConfig.get("mail.domain", "azienda.local");
         return utente.contains("@")? utente : utente + "@" + dominio;

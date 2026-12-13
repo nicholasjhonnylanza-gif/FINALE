@@ -94,14 +94,14 @@ public final class SessionContext{
     }
 
     /** Legge e azzera il destinatario della risposta. */
-    public static String consumeReplyRecipient(){
+    public static String recuperaReply(){
         String destinatario = destinatarioRisposta;
         destinatarioRisposta = "";
         return destinatario;
     }
 
     /** Legge e azzera l'oggetto della risposta. */
-    public static String consumeReplySubject(){
+    public static String recuperaSubject(){
         String oggetto = oggettoRisposta;
         oggettoRisposta = "";
         return oggetto;

@@ -2,23 +2,18 @@ package it.azienda.mail.auth;
 
 import it.azienda.mail.common.ConfigLoader;
 
-/**
- * Classe di supporto per leggere le impostazioni del server di autenticazione
- * dal file config.properties.
- *
- * @author Nicholas Jhonny Lanza
- * @version 2.0
- */
+//Classe di accesso rapido ai parametri del file config.properties per il modulo server-auth
 public final class ServerConfig{
 
+    //Costruttore privato: contiene solo metodi statici quindi non va istanziata
     private ServerConfig(){}
 
-    /** Legge un parametro di testo dal file di configurazione. */
+    //Legge un parametro testuale dal file config.properties, oppure usa il valore predefinito
     public static String get(String chiave, String valorePredefinito){
         return ConfigLoader.get(chiave, valorePredefinito);
     }
 
-    /** Legge un parametro numerico intero dal file di configurazione. */
+    //Legge un parametro numerico intero dal file config.properties, oppure usa il valore predefinito
     public static int getInt(String chiave, int valorePredefinito){
         return ConfigLoader.getInt(chiave, valorePredefinito);
     }

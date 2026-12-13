@@ -165,7 +165,7 @@ public class InboxClientHandler implements Runnable{
             msgEl.appendChild(attListEl);
             listEl.appendChild(msgEl);
         }
-        return XMLHelper.documentToSingleLineString(doc);
+        return XMLHelper.singolaLinea(doc);
     }
 
     /**
@@ -190,6 +190,6 @@ public class InboxClientHandler implements Runnable{
             XMLHelper.appendTextElement(doc, uEl, "nomeCompleto", u.getNomeCompleto());
             listEl.appendChild(uEl);
         }
-        return XMLHelper.documentToSingleLineString(doc);
+        return XMLHelper.singolaLinea(doc);
     }
 }

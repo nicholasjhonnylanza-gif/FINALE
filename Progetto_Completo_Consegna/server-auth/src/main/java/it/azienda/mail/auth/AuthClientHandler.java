@@ -6,7 +6,6 @@ import java.io.PrintWriter;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 
-import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
 import it.azienda.mail.common.Utente;
@@ -14,46 +13,45 @@ import it.azienda.mail.common.XMLHelper;
 import it.azienda.mail.dao.SessionDAO;
 import it.azienda.mail.dao.UtenteDAO;
 
-/**
- * Gestisce ogni client collegato al server di autenticazione.
- * Legge la richiesta XML, esegue login, registrazione, logout o verifica utente
- * e invia la risposta XML al client.
- *
- * @author Nicholas Jhonny Lanza
- * @version 2.0
- */
+//Gestisce la singola connessione di un client verso il server di autenticazione.
+//Legge il comando XML ricevuto, esegue l'operazione richiesta sul database e risponde in XML
 public class AuthClientHandler implements Runnable{
 
+    //Socket del client collegato e oggetti DAO per interrogare utenti e sessioni su MySQL
     private final Socket connessione;
     private final UtenteDAO archivioUtenti;
     private final SessionDAO archivioSessioni;
 
-    /** Inizializza il gestore con il canale di rete e gli oggetti di accesso ai dati. */
+    //Salva il socket e i riferimenti agli archivi database passati dal server principale
     public AuthClientHandler(Socket socket, UtenteDAO utenteDAO, SessionDAO sessionDAO){
         this.connessione = socket;
         this.archivioUtenti = utenteDAO;
         this.archivioSessioni = sessionDAO;
     }
 
-    /** Legge la richiesta del client e smista l'operazione da eseguire. */
+    //Metodo eseguito dal thread dedicato: legge la richiesta XML del client e smista l'azione
     @Override
     public void run(){
+        //Apre gli stream di lettura/scrittura in UTF-8 chiudendo tutto in automatico a fine blocco
         try(Socket canale = connessione;
             BufferedReader lettore = new BufferedReader(new InputStreamReader(canale.getInputStream(), StandardCharsets.UTF_8));
             PrintWriter scrittore = new PrintWriter(canale.getOutputStream(), true, StandardCharsets.UTF_8)){
 
+            //Imposta un tempo massimo di attesa di 5 secondi per evitare connessioni bloccate
             canale.setSoTimeout(5000);
 
+            //Legge la riga XML inviata dal client e controlla che non sia vuota
             String richiestaTesto = lettore.readLine();
             if(richiestaTesto == null || richiestaTesto.isBlank()){
                 scrittore.println(XMLHelper.buildResponseXml(false, "Richiesta vuota."));
                 return;
             }
 
-            Document documento = XMLHelper.parseSecure(richiestaTesto);
-            Element radice = documento.getDocumentElement();
+            //Analizza in sicurezza l'XML e legge l'attributo "azione" del tag <richiesta>
+            Element radice = XMLHelper.parseSecure(richiestaTesto).getDocumentElement();
             String azione = radice.getAttribute("azione").trim().toUpperCase();
 
+            //Chiama il metodo corrispondente all'operazione richiesta dal client
             switch(azione){
                 case "LOGIN" -> gestisciAccesso(radice, scrittore);
                 case "REGISTER" -> gestisciRegistrazione(radice, scrittore);
@@ -66,56 +64,53 @@ public class AuthClientHandler implements Runnable{
         }
     }
 
-    /** Controlla le credenziali e invia i dati dell'utente con il codice di sessione. */
+    //Verifica email e password nel database; se corretti genera un token di sessione
     private void gestisciAccesso(Element radice, PrintWriter scrittore)throws Exception{
         String utente = XMLHelper.getTagText(radice, "username").toLowerCase();
         String password = XMLHelper.getTagText(radice, "password");
 
-        if(utente.isBlank()|| password.isBlank()){
+        //Blocca subito la richiesta se mancano username o password
+        if(utente.isBlank() || password.isBlank()){
             scrittore.println(XMLHelper.buildResponseXml(false, "Username e password obbligatori."));
             return;
         }
 
+        //Controlla le credenziali nel database tramite UtenteDAO
         Utente datiUtente = archivioUtenti.autentica(utente, password);
         if(datiUtente == null){
             scrittore.println(XMLHelper.buildResponseXml(false, "Credenziali non valide o account disabilitato."));
             return;
         }
 
+        //Crea una nuova sessione attiva nel database e invia i dati dell'utente al client
         String codiceSessione = archivioSessioni.creaSessione(datiUtente.getIdUtente());
-        Document risposta = XMLHelper.newDocument();
-        Element radiceRisposta = risposta.createElement("risposta");
-        radiceRisposta.setAttribute("stato", "OK");
-        risposta.appendChild(radiceRisposta);
-
-        XMLHelper.appendTextElement(risposta, radiceRisposta, "messaggio", "Accesso effettuato");
-        XMLHelper.appendTextElement(risposta, radiceRisposta, "nomeCompleto", datiUtente.getNomeCompleto());
-        XMLHelper.appendTextElement(risposta, radiceRisposta, "username", datiUtente.getUsername());
-        XMLHelper.appendTextElement(risposta, radiceRisposta, "token", codiceSessione);
-
-        scrittore.println(XMLHelper.documentToSingleLineString(risposta));
+        scrittore.println(XMLHelper.buildResponseXml(true, "Accesso effettuato",
+                "nomeCompleto", datiUtente.getNomeCompleto(),
+                "username", datiUtente.getUsername(),
+                "token", codiceSessione));
     }
 
-    /** Registra un nuovo utente nel database e restituisce l'esito. */
+    //Crea un nuovo account aziendale nel database e invia al client l'esito dell'operazione
     private void gestisciRegistrazione(Element radice, PrintWriter scrittore){
         String nomeCompleto = XMLHelper.getTagText(radice, "nomeCompleto");
         String utente = XMLHelper.getTagText(radice, "username").toLowerCase();
         String password = XMLHelper.getTagText(radice, "password");
 
+        //Salva l'utente nel database: il DAO restituisce una stringa nel formato "OK|messaggio" o "ERR|messaggio"
         String esito = archivioUtenti.registraUtente(nomeCompleto, utente, password);
         boolean riuscito = esito.startsWith("OK|");
-        String messaggio = esito.contains("|")? esito.split("\\|", 2)[1] : esito;
+        String messaggio = esito.contains("|") ? esito.split("\\|", 2)[1] : esito;
         scrittore.println(XMLHelper.buildResponseXml(riuscito, messaggio));
     }
 
-    /** Annulla il codice di sessione al momento della disconnessione. */
+    //Invalida nel database il token di sessione quando l'utente fa logout dal client
     private void gestisciUscita(Element radice, PrintWriter scrittore){
         String codiceSessione = XMLHelper.getTagText(radice, "token");
         archivioSessioni.invalidaToken(codiceSessione);
         scrittore.println(XMLHelper.buildResponseXml(true, "Sessione chiusa correttamente."));
     }
 
-    /** Verifica se un indirizzo email aziendale esiste gia' nel database. */
+    //Controlla nel database se un indirizzo email aziendale esiste gia'
     private void gestisciControlloUtente(Element radice, PrintWriter scrittore){
         String utente = XMLHelper.getTagText(radice, "username").toLowerCase();
         boolean esiste = archivioUtenti.esisteUsername(utente);
