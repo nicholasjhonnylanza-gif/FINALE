@@ -93,7 +93,17 @@ public class ComposeController{
         attachmentInfoLabel.setText(AllegatoHelper.descrizioneAllegati(selectedAttachments));
     }
 
-    //Salva il messaggio come bozza XML sul computer
+    /*
+ * Salva la bozza corrente in locale in formato XML nella directory ~/.feixin/drafts.
+ *
+ * Nota architetturale: inizialmente il salvataggio locale delle bozze era stato
+ * realizzato tramite file di testo semplice (.txt). Tuttavia, mentre illustravo
+ * questa soluzione al Prof. Rosario Villani, ho realizzato che adottare direttamente
+ * il formato .xml sarebbe stato un approccio molto più semplice, pulito e coerente
+ * con il resto del sistema, poiché consente di riutilizzare i tag e il parser XMLHelper
+ * già presenti nel progetto anziché gestire separatori testuali personalizzati;
+ * ho quindi deciso di passare direttamente al formato XML.
+ */
     @FXML private void SalvaAllegati(){
         String recipient = recipientField.getText().trim();
         String subject = subjectField.getText().trim();
